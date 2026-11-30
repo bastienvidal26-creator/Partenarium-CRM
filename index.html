@@ -510,6 +510,45 @@ table.list tbody tr.kb td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .kcol header{border-top:0;border-radius:10px 10px 0 0;display:flex;flex-direction:column;gap:2px}
 .kcol header b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:7px;vertical-align:1px}
 .kcard{background:var(--panel-2);border-radius:8px;border-left:0}
+/* Ma journée (refonte 5.1, v2.1.0) */
+.jhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.jhead h1{margin:2px 0 0}
+.jsum{font-size:15px;color:var(--tx-2)}.jsum b{color:var(--tx);font-variant-numeric:tabular-nums}
+.kpirow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:14px 0 16px;padding:0}
+.kpirow .kpi{border:0;border-radius:0;background:transparent;color:inherit;text-decoration:none;border-left:1px solid var(--line-2);display:block;min-width:0}
+.kpirow .kpi:first-child{border-left:0}
+.kpirow .kpi:hover{background:var(--panel-2)}
+.kpirow .kpi:first-child:hover{border-radius:10px 0 0 10px}.kpirow .kpi:last-child:hover{border-radius:0 10px 10px 0}
+.jgrid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;align-items:start}
+.jgrid>*{min-width:0}
+.jgrid>.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.jl{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line-2);cursor:pointer}
+.jl:last-of-type{border-bottom:0}
+.jl.compact{padding:7px 0}
+.jl .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.jl .t .lbl{font-size:10.5px}
+.jl .t b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jl .t span:not(.lbl){font-size:13px;color:var(--tx-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jl .when{font-size:12.5px;color:var(--tx-3);white-space:nowrap;text-align:right;min-width:72px}
+.jl.late-l{box-shadow:inset 3px 0 0 var(--danger);padding-left:10px}
+.jl .check{flex:none}
+.jdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c);margin:0 4px}
+.jsub{font:600 11px/1.3 var(--font);letter-spacing:1.1px;text-transform:uppercase;color:var(--label);margin:18px 0 4px}
+.bars a.b{color:inherit;text-decoration:none;border-radius:6px}.bars .jina{display:block;font-weight:600}
+.jgrid .bars .b{grid-template-columns:minmax(170px,1.2fr) 1fr 84px}.bars .jina{white-space:nowrap}
+@media (max-width:1023px){.jgrid .bars .b{grid-template-columns:minmax(150px,1.3fr) 1fr 72px}}.bars a.b:hover{background:var(--panel-2)}
+.kcard.inactive{border-left:3px solid var(--danger)}
+.kcard .meta{flex-direction:column;align-items:flex-start;gap:1px}.kcard .meta span{white-space:nowrap}
+.kina{margin-top:6px;font-size:12px;font-weight:600;color:var(--danger)}
+.kanban.one{grid-auto-columns:minmax(260px,420px)}
+.inatag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent);white-space:nowrap;vertical-align:1px}
+@media (max-width:1179px){.jgrid{grid-template-columns:1fr}}
+@media (max-width:1023px){
+  .jhead h1{font-size:26px}
+  .kpirow{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+  .kpirow .kpi{flex:0 0 46%;scroll-snap-align:start;padding:12px 14px}
+  .jl .when{min-width:0}
+}
 /* fiche (5.3, 8.5, 8.8) */
 .rhead{background:transparent;border:0;padding:0;margin-bottom:16px}
 .crumb{font-size:13px;color:var(--tx-2);margin-bottom:8px}.crumb a{color:var(--tx-2)}
@@ -899,6 +938,31 @@ function parseYmd(s) { if (!s || !/^\d{4}-\d{2}-\d{2}/.test(s)) return null; con
 function addMonths(s, n) { const d = parseYmd(s); if (!d) return ""; const day = d.getDate(); const t = new Date(d.getFullYear(), d.getMonth() + n, 1); const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); t.setDate(Math.min(day, last)); return ymd(t); }
 function addDays(s, n) { const d = parseYmd(s); if (!d) return ""; d.setDate(d.getDate() + n); return ymd(d); }
 function daysBetween(a, b) { const x = parseYmd(a), y = parseYmd(b); if (!x || !y) return null; return Math.round((y - x) / 86400000); }
+/* Délais d'inactivité par étape, en jours calendaires (service Finance et commercial, 30/11/2026). Étape absente = jamais d'alerte. */
+const INACT_JAMAIS = ["Identifié", "Ciblée", "Signé", "Perdu", "En pause", "Terminé"];
+const INACT0 = { opp:{ "Contactée":10, "Rendez-vous réalisé":10, "Proposition envoyée":7, "Négociation":7 }, porteur:{ "Contacté":10, "Échange réalisé":10, "Proposition envoyée":7, "Pack en cours":14, "Mandat signé":30 } };
+/* Une fiche (opportunité, porteur) est inactive quand sa date de relance est dépassée, ou quand elle reste N jours (N de son étape)
+   sans note, activité, entretien, tâche datée ni changement d'étape. Une tâche non faite datée d'aujourd'hui ou plus tard suffit à l'éviter.
+   acts : activités et entretiens { lie, type, statut, date, created } ; reglages : { opp:{étape:N}, porteur:{…} } ; auj : AAAA-MM-JJ. */
+function inactivite(r, acts, reglages, auj) {
+  const none = { inactif:false, jours:0, motif:"" };
+  if (!r || !auj) return none;
+  const st = r.o === "opp" ? r.etape : r.o === "porteur" ? r.relation : null;
+  const tab = (reglages && reglages[r.o]) || INACT0[r.o] || {}, n = +tab[st];
+  if (!st || INACT_JAMAIS.includes(st) || !n || n <= 0) return none;
+  if (r.relance && r.relance < auj) return { inactif:true, jours:daysBetween(r.relance, auj), motif:"relance" };
+  const day = ts => (ts ? ymd(new Date(ts)) : "");
+  const mine = (acts || []).filter(a => a && a.lie === r.id);
+  if (mine.some(a => a.type !== "Note" && a.statut !== "Fait" && a.date && a.date >= auj)) return none;
+  const dates = [r.etapeLe || day(r.created)];
+  mine.forEach(a => { dates.push(day(a.created)); if (a.date && a.date <= auj && (a.statut === "Fait" || a.type === "Note")) dates.push(a.date); });
+  const last = dates.filter(d => d && d <= auj).sort().pop();
+  if (!last) return none;
+  const j = daysBetween(last, auj);
+  return j >= n ? { inactif:true, jours:j, motif:"sans action" } : none;
+}
+/* Numéro de semaine ISO 8601 */
+function isoWeek(s) { const d = parseYmd(s); if (!d) return 0; const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const wd = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - wd); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
 /* Contrat : commission due, échéancier, rappels, contreparties */
 const FEE_TYPES = CTYPES.filter(x => x.fee).map(x => x.t);
 function contratCalc(c, G, P) {
@@ -1008,14 +1072,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.0.2", // à garder identique à VERSION dans sw.js (partcrm-2.0.2)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.1.0", // à garder identique à VERSION dans sw.js (partcrm-2.1.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1178,6 +1242,8 @@ const F = {
     { k:"medias", l:"Couverture médias", t:"text", s:"Audience" },
     { k:"relation", l:"Relation", t:"select", s:"Mandat Partenarium", o:REL.map(x => x.v), def:"Identifié", list:1 },
     { k:"motifPerte", l:"Motif de la perte", t:"select", s:"Mandat Partenarium", o:["Prix du Pack", "Pas de budget", "Pas prioritaire", "Bénévoles ou autre agence", "Non éligible ou peu sponsorisable", "Sans réponse", "Autre"], show:r => r.relation === "Perdu", help:"Obligatoire pour passer à « Perdu »." },
+    { k:"relance", l:"Date de relance", t:"date", s:"Mandat Partenarium", help:"Prochaine relance pour la vente du Pack ; dépassée, elle rend la fiche inactive." },
+    { k:"reprise", l:"Date de reprise", t:"date", s:"Mandat Partenarium", show:r => r.relation === "En pause", help:"En pause : rappel ce jour-là dans Ma journée." },
     { k:"offre", l:"Offre souscrite", t:"select", s:"Mandat Partenarium", o:["Pack Lancement", "Partenaires+", "Commission seule", "Mécénat (forfait)"] },
     { k:"prixPack", l:"Prix du pack HT", t:"money", s:"Mandat Partenarium" },
     { k:"abo", l:"Abonnement mensuel HT", t:"money", s:"Mandat Partenarium" },
@@ -1261,6 +1327,7 @@ const F = {
     { k:"cloture", l:"Clôture prévue", t:"date", s:"Suivi", list:1 },
     { k:"prochaine", l:"Prochaine étape", t:"text", s:"Suivi" },
     { k:"relance", l:"Date de relance", t:"date", s:"Suivi", list:1 },
+    { k:"reprise", l:"Date de reprise", t:"date", s:"Suivi", show:r => r.etape === "En pause", help:"En pause : rappel ce jour-là dans Ma journée." },
     { k:"presente", l:"Présentée au porteur le", t:"date", s:"Suivi", help:"Pour le registre des présentations (droit de suite)." },
     { k:"raisonPerte", l:"Raison de la perte", t:"select", s:"Suivi", o:["Budget", "Calendrier", "Concurrent", "Pas d'intérêt", "Sans réponse", "Autre"], show:r => r.etape === "Perdu", help:"Obligatoire pour passer à « Perdu »." },
     { k:"contreparties", l:"Contreparties proposées", t:"lines", s:"Contreparties proposées", wide:1, noLivre:1 },
@@ -1344,16 +1411,34 @@ const store = (() => {
 })();
 
 /* ═════════ état ═════════ */
-const CFG0 = { grid:{ ...GRID }, tax:{ ...TAX }, objectif:15840, packDefaut:890, proba:{ opp:{}, porteur:{} } };
+const CFG0 = { grid:{ ...GRID }, tax:{ ...TAX }, objectif:15840, packDefaut:890, proba:{ opp:{}, porteur:{} }, inact:{ opp:{}, porteur:{} } };
+/* Délais d'inactivité en vigueur : réglages, sinon valeurs du service Finance et commercial ; 0 ou vide = jamais */
+const INACT = () => { const c = S.cfg.inact || {}; return { opp:{ ...INACT0.opp, ...(c.opp || {}) }, porteur:{ ...INACT0.porteur, ...(c.porteur || {}) } }; };
 const S = { items:{}, del:{}, cfg:JSON.parse(JSON.stringify(CFG0)), ui:{ sort:{}, view:{}, q:{}, kanban:matchMedia("(min-width:1024px)").matches, tab:{}, report:"pipeline", repMonth:"", repPorteur:"", repYear:"" } };
 const saveT = {};
 function save(key) { clearTimeout(saveT[key]); saveT[key] = setTimeout(() => { if (key === "cfg") cleanDeep(S.cfg); store.set(key, S[key]); }, 200); }
 function putItem(id, data) {
   if (data === null) { delete S.items[id]; S.del[id] = Date.now(); }
-  else { cleanDeep(data); data.updated = Date.now(); if (!data.created) data.created = Date.now(); S.items[id] = data; delete S.del[id]; }
+  else {
+    cleanDeep(data); const prev = S.items[id], sk = data.o === "opp" ? "etape" : data.o === "porteur" ? "relation" : "";
+    if (sk && prev && prev[sk] !== data[sk]) data.etapeLe = today();            // date d'entrée dans l'étape (alerte d'inactivité)
+    else if (sk && !prev && !data.etapeLe) data.etapeLe = today();               // nouvelle fiche ; une fiche restaurée garde sa date
+    data.updated = Date.now(); if (!data.created) data.created = Date.now(); S.items[id] = data; delete S.del[id];
+  }
   save("items"); save("del"); syncSoon(); bkSoon();
 }
 const all = o => Object.values(S.items).filter(r => r.o === o);
+let INA_C = null;
+/* Inactivité d'une opportunité ou d'un porteur (calc : inactivite), activités et entretiens compris ; cache vidé à chaque rendu */
+function inact(r) {
+  if (!r || !["opp", "porteur"].includes(r.o)) return { inactif:false, jours:0, motif:"" };
+  if (!INA_C || INA_C.n !== Object.keys(S.items).length || INA_C.t !== today()) {
+    const acts = all("act").concat(all("entretien").map(e => ({ lie:e.opp || e.compte, type:"Note", statut:"Fait", date:e.date, created:e.created })), all("entretien").filter(e => e.opp && e.compte).map(e => ({ lie:e.compte, type:"Note", statut:"Fait", date:e.date, created:e.created })));
+    INA_C = { n:Object.keys(S.items).length, t:today(), acts, m:{} };
+  }
+  if (!INA_C.m[r.id]) INA_C.m[r.id] = inactivite(r, INA_C.acts, INACT(), today());
+  return INA_C.m[r.id];
+}
 const get = id => (id && S.items[id]) || null;
 const G = () => S.cfg.grid, P = () => S.cfg.tax;
 function rname(r) {
@@ -1396,7 +1481,7 @@ function fmt(f, v, r) {
     case "money": return `<span class="num">${eur(v)}</span>`;
     case "pct": return pct(v);
     case "number": return `<span class="num">${nb(v)}</span>`;
-    case "date": return dfr(v);
+    case "date": return f.k === "relance" && v && v < today() && (!r || (r.o === "opp" ? isOpen(r) : !["Perdu", "En pause", "Terminé"].includes(r.relation))) ? `<span class="late">${dfr(v)}</span>` : dfr(v);
     case "bool": return v ? "Oui" : "Non";
     case "url": return `<a href="${esc(/^https?:/i.test(v) ? v : "https://" + v)}" target="_blank" rel="noopener">${esc(String(v).replace(/^https?:\/\//, ""))}</a>`;
     case "email": return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
@@ -1466,6 +1551,7 @@ function renderNav() {
 }
 let lastRoute = "";
 function render() {
+  INA_C = null;
   renderNav();
   const { p } = route();
   let html;
@@ -1513,40 +1599,69 @@ function vHome() {
   const bkAlert = !Object.keys(S.items).length ? "" : BK.dir && BK.perm === "granted" && BK.err ? `<div class="alert danger" style="margin-top:14px"><div style="flex:1"><b>Sauvegarde automatique en échec.</b> Rien n'est écrit dans « ${esc(BK.dirName)} » depuis ${BK.last ? "le " + new Date(BK.last).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "le début"} : ${esc(BK.err)}.</div><a class="btn sm" href="#/reglages?s=sauvegarde">Que faire</a><button class="btn sm pri" data-bkchoose="1">Changer de dossier</button></div>`
     : BK.dir && BK.perm !== "granted" ? `<div class="alert warn" style="margin-top:14px"><div style="flex:1"><b>Sauvegarde automatique en pause.</b> Le navigateur demande à nouveau l'autorisation d'écrire dans le dossier « ${esc(BK.dirName)} ».</div><button class="btn sm pri" data-bkresume="1">Reprendre</button></div>`
     : !BK.dir && Date.now() - offAt > 7 * 86400000 ? `<div class="alert warn" style="margin-top:14px"><div style="flex:1"><b>${offAt ? `Aucune copie hors de cet appareil depuis ${Math.floor((Date.now() - offAt) / 86400000)} jours.` : "Aucune sauvegarde pour l'instant."}</b> ${BK.can ? "Vos données ne sont que dans ce navigateur. Activez la sauvegarde automatique dans Google Drive." : GH.token ? "La synchronisation ne fonctionne plus : vérifiez le jeton dans Réglages, ou exportez une sauvegarde." : "Vos données ne sont que sur cet appareil. Ajoutez le jeton GitHub dans Réglages : elles seront copiées vers le PC, qui les sauvegarde dans Google Drive."}</div>${BK.can ? `<a class="btn sm pri" href="#/reglages">Activer</a>` : `<a class="btn sm" href="#/reglages">Réglages</a><button class="btn sm pri" id="exp">Sauvegarder</button>`}</div>` : "";
-  const h = new Date().getHours();
-  return `<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h1>${h < 18 ? "Bonjour" : "Bonsoir"} Bastien</h1><span class="muted">${new Date().toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long", year:"numeric" })}</span></div>
+  const J = journee(t), done = J.today.length, nLate = J.today.filter(x => x.late).length;
+  const inOpp = open.map(o => ({ o, ia:inact(o) })).filter(x => x.ia.inactif);
+  const dateLbl = new Date().toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+  const line = (x, compact) => `<div class="jl${x.late ? " late-l" : ""}${compact ? " compact" : ""}" ${x.href ? `data-href="${x.href}"` : ""}>
+      ${x.task ? `<input type="checkbox" class="check" data-done="${x.task}" title="Marquer comme fait" aria-label="Fait">` : `<span class="jdot" style="--c:${x.c || "var(--tx-3)"}"></span>`}
+      <div class="t"><span class="lbl">${esc(x.kind)}</span><b>${esc(x.title)}</b>${x.detail && !compact ? `<span>${esc(x.detail)}</span>` : ""}</div>
+      ${x.btn || ""}<span class="when ${x.late ? "late" : ""}">${esc(x.when)}</span></div>`;
+  const kpi = (k, v, s_, href, extra = "") => `<a class="kpi" href="${href}"><div class="k">${k}</div><div class="v">${v}</div>${extra}<div class="s">${s_}</div></a>`;
+  return `<div class="jhead"><div><span class="lbl">${esc(dateLbl.charAt(0).toUpperCase() + dateLbl.slice(1))} · semaine ${isoWeek(t)}</span><h1>Ma journée</h1></div>
+    <div class="jsum">${done ? `<b>${done}</b> chose${done > 1 ? "s" : ""} à faire${nLate ? ` · <span class="late">${nLate} en retard</span>` : ""}` : "Rien à faire aujourd'hui"}</div></div>
   ${bkAlert}
   ${homeReactivite()}
   ${!bkAlert && BK.dir && BK.perm === "granted" && Object.keys(S.items).length && lsGet(CONFIG.key + ":offline") !== today().slice(0, 7) ? `<div class="alert warn" id="offalert" style="margin-top:14px"><div style="flex:1"><b>Copie hors ligne du mois.</b> Copiez <b>partenarium-crm-mois-${today().slice(0, 7)}.json</b> du dossier « ${esc(BK.dirName)} » sur votre clé USB, puis débranchez-la. Sur la clé, gardez les 12 derniers fichiers.</div><button class="btn sm pri" data-offline="1">C'est fait</button></div>` : ""}
+  ${rgpd.length ? `<div class="alert danger" style="margin-top:14px"><div style="flex:1"><b>RGPD : ${rgpd.length} contact${rgpd.length > 1 ? "s" : ""} à supprimer ou anonymiser</b> (aucun contact depuis plus de 3 ans) : ${rgpd.slice(0, 5).map(a => `<a href="#/r/${a.id}" title="${esc(a.why)}">${esc(a.name)}</a>`).join(" · ")}${rgpd.length > 5 ? ` et ${rgpd.length - 5} autre${rgpd.length > 6 ? "s" : ""}` : ""}.</div></div>` : ""}
   ${!Object.keys(S.items).length ? `<div class="alert info" style="margin-top:14px"><div><b>Bienvenue dans votre CRM.</b> Commencez par créer un porteur de projet ou une entreprise avec le bouton <b>+</b>, ou chargez des données d'exemple pour découvrir l'outil : <a href="#/reglages">Réglages › Données d'exemple</a>.</div></div>` : ""}
-  ${day <= 5 && all("porteur").some(p => MANDAT.includes(p.relation)) ? `<div class="alert" style="--c:var(--yellow);margin-top:14px"><div><b>Avant le 5 du mois :</b> envoyez à chaque porteur sous mandat la liste des entreprises présentées le mois dernier (preuve du droit de suite). <a href="#/rapports/presentations">Ouvrir le registre</a></div></div>` : ""}
-  <div class="kpis">
-    <div class="kpi"><div class="k">Revenus signés ${year}</div><div class="v">${eur(comSign)}</div><div class="progress" style="margin:6px 0 4px"><i style="width:${Math.min(100, obj ? comSign / obj * 100 : 0)}%;background:var(--acc)"></i></div><div class="s">Objectif ${eur(obj)} · ${obj ? pct(comSign / obj) : "-"}</div></div>
-    <div class="kpi"><div class="k">Ventes en cours</div><div class="v">${keur(pipe)}</div><div class="s">${open.length} opportunité${open.length > 1 ? "s" : ""}</div></div>
-    <div class="kpi"><div class="k">Ventes probables</div><div class="v">${keur(pond)}</div><div class="s">ventes en cours × probabilité de chaque étape</div></div>
-    <div class="kpi"><div class="k">Signé en ${year}</div><div class="v">${keur(signe)}</div><div class="s">${won.length} partenariat${won.length > 1 ? "s" : ""} pour les porteurs</div></div>
-    <div class="kpi"><div class="k">Revenus à encaisser</div><div class="v">${keur(comReste)}</div><div class="s">déjà encaissé : ${eur(comEnc)}</div></div>
+  <div class="card kpirow">
+    ${kpi(`Revenus signés ${year}`, eur(comSign), `Objectif ${eur(obj)} · ${obj ? pct(comSign / obj) : "-"}`, "#/rapports/objectifs", `<div class="progress" style="margin:6px 0 4px"><i style="width:${Math.min(100, obj ? comSign / obj * 100 : 0)}%;background:var(--acc)"></i></div>`)}
+    ${kpi("Revenus à encaisser", keur(comReste), `déjà encaissé : ${eur(comEnc)}`, "#/rapports/revenus")}
+    ${kpi("Ventes en cours", keur(pipe), `${open.length} opportunité${open.length > 1 ? "s" : ""}`, "#/rapports/pipeline")}
+    ${kpi("Ventes probables", keur(pond), "ventes en cours × probabilité", "#/rapports/pipeline")}
+    ${kpi(`Signé en ${year}`, keur(signe), `${won.length} partenariat${won.length > 1 ? "s" : ""} pour les porteurs`, "#/rapports/mois")}
   </div>
-  <div class="grid3">
+  <div class="jgrid">
+    <div class="card jtodo"><div class="ch"><h2>À faire aujourd'hui</h2><button class="btn sm" data-new="act">Nouvelle tâche</button></div><div class="cb">
+      ${J.today.length ? J.today.map(x => line(x)).join("") : `<div class="empty">${FOX}Rien à faire aujourd'hui.</div>`}
+      <h3 class="jsub">Plus tard cette semaine</h3>
+      ${J.week.length ? J.week.map(x => line(x, true)).join("") : `<div class="small muted">Rien de prévu dans les 7 prochains jours.</div>`}
+    </div></div>
     <div class="col">
-      ${homeEntretiens()}
-      <div class="card"><div class="ch"><h2>${svg("task")} Mes tâches</h2><button class="btn sm" data-new="act">Nouvelle</button></div><div class="cb">
-        ${late.length || soon.length ? `<ul class="tl">${[...late, ...soon].slice(0, 10).map(a => actLi(a, true)).join("")}</ul>` : `<div class="empty">Aucune tâche à faire.</div>`}</div></div>
-      <div class="card"><div class="ch"><h2>${svg("opp")} Relances des 7 prochains jours</h2></div><div class="cb">
-        ${relances.length ? relances.slice(0, 8).map(o => `<div class="item" data-href="#/r/${o.id}"><div class="t"><b>${esc(rname(o))}</b><span>${esc(o.prochaine || "Relance")} · ${eur(o.montant || 0)}</span></div><span class="small ${o.relance < t ? "late" : "muted"}">${dfr(o.relance)}</span>${pill(o.etape, stageOf(o.etape).c)}</div>`).join("") : `<div class="empty">Aucune relance prévue.</div>`}</div></div>
-    </div>
-    <div class="col">
-      <div class="card"><div class="ch"><h2>${svg("kanban")} Cycle de vente par étape</h2><a class="btn sm" href="#/l/opp?k=1">Vue en colonnes</a></div><div class="cb bars">
-        ${byStage.map(x => `<div class="b"><span>${esc(x.s.v)} <span class="tiny">(${x.n})</span></span><span class="tr"><i style="width:${x.m / maxM * 100}%;--c:${x.s.c}"></i></span><span class="num" style="text-align:right">${keur(x.m)}</span></div>`).join("")}</div></div>
-      <div class="card"><div class="ch"><h2>${svg("contrat")} Échéances des contrats</h2></div><div class="cb">
+      <div class="card"><div class="ch"><h2>Cycle de vente</h2><a class="btn sm" href="#/opportunites?k=1">Vue en colonnes</a></div><div class="cb bars">
+        ${byStage.map(x => { const ia = inOpp.filter(y => y.o.etape === x.s.v), mx = Math.max(0, ...ia.map(y => y.ia.jours)); return `<a class="b" href="#/opportunites?k=1&st=${encodeURIComponent(x.s.v)}"><span>${esc(x.s.v)} <span class="tiny">(${x.n})</span>${ia.length ? `<span class="late small jina">${ia.length} sans action depuis ${mx} j</span>` : ""}</span><span class="tr"><i style="width:${x.m / maxM * 100}%;--c:${x.s.c}"></i></span><span class="num" style="text-align:right">${keur(x.m)}</span></a>`; }).join("")}</div></div>
+      <div class="card"><div class="ch"><h2>Échéances des contrats</h2></div><div class="cb">
         ${ech.length ? ech.slice(0, 8).map(e => `<div class="item" data-href="#/r/${e.id}"><div class="t"><b>${esc(e.what)}</b><span>${esc(e.sub)}</span></div><span class="small ${e.date < t ? "late" : "muted"}">${dfr(e.date)}</span></div>`).join("") : `<div class="empty">Rien dans les 90 prochains jours.</div>`}</div></div>
-    </div>
-    <div class="col">
-      ${rgpd.length ? `<div class="card"><div class="ch"><h2 style="color:var(--red)">Alertes RGPD</h2></div><div class="cb">${rgpd.slice(0, 6).map(a => `<div class="item" data-href="#/r/${a.id}"><div class="t"><b>${esc(a.name)}</b><span>${esc(a.why)}</span></div></div>`).join("")}</div></div>` : ""}
       <div class="card"><div class="ch"><h2>Fiches récentes</h2></div><div class="cb">
-        ${rec.filter(r => !fv.includes(r)).slice(0, 8).map(r => `<div class="item" data-href="#/r/${r.id}">${oico(r.o, 26)}<div class="t"><b>${esc(rname(r))}</b><span>${OBJ[r.o].l}</span></div></div>`).join("") || `<div class="empty">Les fiches consultées apparaîtront ici. Vos favoris sont dans le bandeau.</div>`}</div></div>
+        ${rec.filter(r => !fv.includes(r)).slice(0, 6).map(r => `<div class="item" data-href="#/r/${r.id}">${oico(r.o, 26)}<div class="t"><b>${esc(rname(r))}</b><span>${OBJ[r.o].l}</span></div></div>`).join("") || `<div class="empty">Les fiches consultées apparaîtront ici. Vos favoris sont dans le bandeau.</div>`}</div></div>
     </div>
   </div>`;
+}
+/* Ma journée : une liste unique de ce qui est à faire (refonte 5.1). Une fiche n'a qu'une ligne pour sa relance ou son inactivité (motif « relance » prioritaire). */
+function journee(t) {
+  const wk = addDays(t, 7), out = [], seen = new Set();
+  const when = d => { if (!d) return "sans échéance"; const n = daysBetween(t, d); return n === 0 ? "aujourd'hui" : n === -1 ? "hier" : n < 0 ? `il y a ${-n} j` : n === 1 ? "demain" : new Date(parseYmd(d)).toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"short" }); };
+  const add = (x) => out.push({ ...x, late:!!x.inactive || (!!x.date && x.date < t), when:x.whenTxt || when(x.date) });
+  // tâches et rendez-vous non faits
+  all("act").filter(a => a.statut !== "Fait" && a.type !== "Note" && (!a.date || a.date <= wk)).forEach(a => { const l = get(a.lie); add({ kind:a.reactivite ? "Réactivité 48 h" : a.type, title:a.sujet || a.type, detail:l ? rname(l) : "", date:a.date || "", href:"#/r/" + a.id, task:a.id, c:a.reactivite ? "var(--danger)" : "var(--info)" }); });
+  // relances (opportunités ouvertes, porteurs)
+  all("opp").filter(o => isOpen(o) && o.relance && o.relance <= wk).forEach(o => { seen.add(o.id); add({ kind:"Relance", title:rname(o), detail:[o.prochaine, eur(o.montant || 0)].filter(Boolean).join(" · "), date:o.relance, href:"#/r/" + o.id, c:stageOf(o.etape).c }); });
+  all("porteur").filter(p => p.relance && p.relance <= wk && !["Perdu", "En pause", "Terminé"].includes(p.relation)).forEach(p => { seen.add(p.id); add({ kind:"Relance", title:rname(p), detail:p.relation, date:p.relance, href:"#/r/" + p.id, c:relOf(p.relation).c }); });
+  // inactivité (une ligne par fiche, aujourd'hui)
+  all("opp").concat(all("porteur")).forEach(r => { if (seen.has(r.id)) return; const ia = inact(r); if (!ia.inactif) return; seen.add(r.id); add({ kind:"Sans action", title:rname(r), detail:`${r.o === "opp" ? r.etape : r.relation} · aucune action depuis ${ia.jours} jours`, date:t, whenTxt:`${ia.jours} j`, href:"#/r/" + r.id, c:"var(--danger)", inactive:ia.jours }); });
+  // reprise des fiches en pause
+  all("opp").filter(o => o.etape === "En pause" && o.reprise && o.reprise <= wk).concat(all("porteur").filter(p => p.relation === "En pause" && p.reprise && p.reprise <= wk)).forEach(r => add({ kind:"Reprise", title:rname(r), detail:"En pause jusqu'au " + dfr(r.reprise) + " : reprendre contact", date:r.reprise, href:"#/r/" + r.id, c:"var(--st-pause)" }));
+  // entretiens en brouillon
+  all("entretien").filter(e => e.statut === "brouillon").forEach(e => add({ kind:"Entretien à terminer", title:rname(get(e.compte)) || "Entretien", detail:gTitle(e), date:t, whenTxt:"à terminer", href:"#/entretien/" + e.id, c:"var(--st-rdv)" }));
+  // registre des présentations, du 1er au 5 du mois, tant que la lettre L1 n'est pas notée envoyée
+  const mo = t.slice(0, 7), nM = all("porteur").filter(p => MANDAT.includes(p.relation)).length;
+  if (+t.slice(8, 10) <= 5 && nM && !lsGet(CONFIG.key + ":l1:" + mo)) add({ kind:"Registre des présentations", title:`Lettre L1 à ${nM} porteur${nM > 1 ? "s" : ""} sous mandat`, detail:"Liste des entreprises présentées le mois dernier, avant le 5", date:t, whenTxt:"avant le 5", href:"#/rapports/presentations", c:"var(--warn)", btn:`<button class="btn sm" data-l1sent="${mo}">C'est envoyé</button>` });
+  // rappels des contrats (reconduction, renouvellement, fin, contreparties) et échéances de paiement non encaissées
+  echeances(t).filter(e => e.date <= wk && e.date >= addDays(t, -30)).forEach(e => add({ kind:"Contrat", title:e.what, detail:e.sub, date:e.date, href:"#/r/" + e.id, c:"var(--st-signe)" }));
+  all("contrat").filter(c => ["Signé", "Actif"].includes(c.statut)).forEach(c => { const k = cc(c); let cum = 0; k.ech.forEach(e => { cum += e.com; if (e.date && e.date <= wk && e.date >= addDays(t, -60) && cum > (k.encaisse || 0) + 0.01) add({ kind:"Paiement attendu", title:`Échéance ${e.n} · ${rname(c)}`, detail:`${eur(e.montant)} du sponsor · ${eur(e.com)} pour Partenarium`, date:e.date, href:"#/r/" + c.id, c:"var(--warn)" }); }); });
+  const rank = x => x.late ? 0 : 1;
+  out.sort((a, b) => rank(a) - rank(b) || (a.date || "9999").localeCompare(b.date || "9999") || (b.inactive || 0) - (a.inactive || 0));
+  return { today:out.filter(x => !x.date || x.date <= t), week:out.filter(x => x.date && x.date > t) };
 }
 function echeances(t) {
   const lim = addDays(t, 90), out = [];
@@ -1586,7 +1701,7 @@ function actLi(a, showLink) {
 /* ═════════ LISTES ═════════ */
 /* Vues par défaut (refonte 2.0, section 5.2). 3e élément facultatif : tri propre à la vue (« Par bassin », « Par secteur »). */
 const byK = k => (a, b) => (a[k] || "￿").localeCompare(b[k] || "￿", "fr") || rname(a).localeCompare(rname(b), "fr");
-const relDates = r => { const t = []; all("opp").forEach(o => { if (isOpen(o) && (o.porteur === r.id || o.entreprise === r.id) && o.relance) t.push(o.relance); }); all("act").forEach(a => { if (a.lie === r.id && a.statut !== "Fait" && a.type !== "Note" && a.date) t.push(a.date); }); return t.sort(); };
+const relDates = r => { const t = []; if (r.o === "porteur" && r.relance && !["Perdu", "En pause", "Terminé"].includes(r.relation)) t.push(r.relance); all("opp").forEach(o => { if (isOpen(o) && (o.porteur === r.id || o.entreprise === r.id) && o.relance) t.push(o.relance); }); all("act").forEach(a => { if (a.lie === r.id && a.statut !== "Fait" && a.type !== "Note" && a.date) t.push(a.date); }); return t.sort(); };
 const nextRelance = r => relDates(r)[0] || "";
 const aRelancer = r => { const d = nextRelance(r); return !!d && d <= today(); };
 const VIEWS = {
@@ -1601,9 +1716,11 @@ const VIEWS = {
 const COLS0 = { porteur:["nom", "type", "bassin", "relation", "scoreSpon", "montantPartenaire", "_rel"] };
 const colPrefs = () => lsGet(CONFIG.key + ":cols") || {};
 function visCols(o) { const all_ = cols(o), pr = colPrefs()[o], def = COLS0[o]; const keep = pr || def; return keep ? all_.filter((c, i) => i === 0 || keep.includes(c.k)) : all_; }
+/* Étiquette rouge des fiches inactives (listes, cartes) */
+const inaTag = r => { const ia = inact(r); return ia.inactif ? ` <span class="inatag" title="${ia.motif === "relance" ? "Date de relance dépassée" : "Aucune note, activité, tâche datée ni changement d'étape"}">${ia.motif === "relance" ? "relance dépassée" : "sans action " + ia.jours + " j"}</span>` : ""; };
 function cols(o) {
   const first = F[o].find(f => f.list && ["nom", "numero", "sujet"].includes(f.k));
-  const c = F[o].filter(f => f.list).map(f => f === first ? { k:f.k, l:o === "contact" ? "Nom" : f.l, v:r => rname(r), h:r => `<b>${esc(rname(r))}</b>` }
+  const c = F[o].filter(f => f.list).map(f => f === first ? { k:f.k, l:o === "contact" ? "Nom" : f.l, v:r => rname(r), h:r => `<b>${esc(rname(r))}</b>${inaTag(r)}` }
     : { k:f.k, l:f.l, f, v:r => r[f.k], h:r => fmt(f, r[f.k], r), n:["money", "number", "pct"].includes(f.t) });
   if (o === "opp") c.splice(c.findIndex(x => x.k === "montant") + 1, 0, { k:"_com", l:"Commission", n:1, v:r => oc(r).com, h:r => `<span class="num">${eur(oc(r).com)}</span>` }, { k:"_pond", l:"Probable", n:1, v:r => oc(r).pondere, h:r => `<span class="num">${eur(oc(r).pondere)}</span>` });
   if (o === "porteur") { [["scoreSpon", "Score"], ["montantPartenaire", "Montant visé"]].forEach(([k, l]) => { if (!c.some(x => x.k === k)) { const f = fdef("porteur", k); if (f) c.push({ k, l, f, v:r => r[k], h:r => fmt(f, r[k], r), n:1 }); } }); c.push({ k:"_rel", l:"Relance", v:r => nextRelance(r), h:r => { const d = nextRelance(r); return d ? `<span class="${d < today() ? "late" : ""}">${dfr(d)}</span>` : ""; } }); }
@@ -1654,13 +1771,14 @@ function lcard(r) {
   if (o === "opp") { sub = [get(r.porteur)?.nom, r.type].filter(Boolean).join(" · "); right = `<b class="num">${eur(r.montant || 0)}</b>${pill(r.etape, stageOf(r.etape).c)}`; }
   if (o === "contrat") { sub = [r.type, [get(r.porteur)?.nom, get(r.entreprise)?.nom].filter(Boolean).join(" · ")].filter(Boolean).join(" · "); right = `<b class="num">${eur(r.montant || 0)}</b>${pill(r.statut, pathColor("contrat", r.statut))}`; }
   if (o === "act") { sub = [r.type, r.date ? dfr(r.date) : "", rname(get(r.lie))].filter(Boolean).join(" · "); right = pill(r.statut, r.statut === "Fait" ? "var(--green)" : "var(--orange)"); }
-  return `<div class="lcard" data-href="#/r/${r.id}">${r.logo ? `<img src="${esc(r.logo)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:contain;background:var(--logo-bg)">` : oico(o, 34)}<div class="t"><b>${esc(o === "opp" ? get(r.entreprise)?.nom || rname(r) : rname(r))}</b><span>${esc(sub) || "&nbsp;"}</span>${o === "opp" && r.relance && isOpen(r) ? `<span class="${r.relance < today() ? "late" : ""}">Relance ${dfr(r.relance)}</span>` : ""}</div><div class="r">${right}</div></div>`;
+  return `<div class="lcard" data-href="#/r/${r.id}">${r.logo ? `<img src="${esc(r.logo)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:contain;background:var(--logo-bg)">` : oico(o, 34)}<div class="t"><b>${esc(o === "opp" ? get(r.entreprise)?.nom || rname(r) : rname(r))}</b><span>${esc(sub) || "&nbsp;"}${inaTag(r)}</span>${o === "opp" && r.relance && isOpen(r) ? `<span class="${r.relance < today() ? "late" : ""}">Relance ${dfr(r.relance)}</span>` : ""}</div><div class="r">${right}</div></div>`;
 }
 function vKanban(rows) {
-  const t = today();
-  return `<div class="kanban">${STAGES.filter(s => !s.closed).map(s => { const l = rows.filter(r => r.etape === s.v); return `<section class="kcol" data-drop="${esc(s.v)}" style="--c:${s.c}"><header><b>${esc(s.v)}</b><span>${l.length} · ${eur(l.reduce((x, r) => x + (+r.montant || 0), 0))}</span></header><div class="kcards">
-    ${l.map(r => `<div class="kcard" draggable="true" data-drag="${r.id}" data-href="#/r/${r.id}" style="--c:${s.c}"><b>${esc(get(r.entreprise)?.nom || rname(r))}</b><div class="small muted" style="margin-bottom:6px">${esc(get(r.porteur)?.nom || "")}</div>
-      <div class="meta"><span class="num">${eur(r.montant || 0)} · ${esc(r.type || "")}</span>${r.relance ? `<span class="${r.relance < t ? "late" : ""}">${dfr(r.relance)}</span>` : ""}</div></div>`).join("")}</div></section>`; }).join("")}</div>
+  const t = today(), st = route().q.get("st"), cols = STAGES.filter(s => !s.closed && (!st || s.v === st));
+  return `${st ? `<div class="alert info" style="margin:0 0 12px"><div style="flex:1">Étape <b>${esc(st)}</b> seulement. Les opportunités sans action récente sont bordées de rouge.</div><a class="btn sm" href="#/opportunites?k=1">Toutes les étapes</a></div>` : ""}<div class="kanban${st ? " one" : ""}">${cols.map(s => { const l = rows.filter(r => r.etape === s.v).map(r => ({ r, ia:inact(r) })).sort((a, b) => (b.ia.inactif - a.ia.inactif) || (b.ia.jours - a.ia.jours)); return `<section class="kcol" data-drop="${esc(s.v)}" style="--c:${s.c}"><header><b>${esc(s.v)}</b><span>${l.length} · ${eur(l.reduce((x, y) => x + (+y.r.montant || 0), 0))}</span></header><div class="kcards">
+    ${l.map(({ r, ia }) => `<div class="kcard${ia.inactif ? " inactive" : ""}" draggable="true" data-drag="${r.id}" data-href="#/r/${r.id}" style="--c:${s.c}"><b>${esc(get(r.porteur)?.nom || "Porteur ?")} × ${esc(get(r.entreprise)?.nom || "entreprise ?")}</b>
+      <div class="meta"><span class="num">${eur(r.montant || 0)}${r.type ? " · " + esc(r.type) : ""}</span>${r.relance ? `<span class="${r.relance < t ? "late" : ""}">Relance ${dfr(r.relance)}</span>` : ""}</div>
+      ${ia.inactif ? `<div class="kina">${ia.motif === "relance" ? `Relance dépassée de ${ia.jours} j` : `Sans action depuis ${ia.jours} j`}</div>` : ""}</div>`).join("")}</div></section>`; }).join("")}</div>
   <p class="tiny">Glissez une carte d'une colonne à l'autre pour changer l'étape (sur ordinateur). Les opportunités perdues ou en pause sont dans la vue « Perdues ou en pause ».</p>`;
 }
 
@@ -1735,6 +1853,8 @@ function alertsFor(r) {
   const out = [], t = today();
   if ((r.o === "entreprise" || r.o === "contact" || r.o === "porteur") && r.opposition) out.push(["var(--red)", `<b>Opposition à la prospection.</b> Ne plus contacter à des fins de prospection${r.oppositionDate ? ` (depuis le ${dfr(r.oppositionDate)})` : ""}.`]);
   if (r.o === "entreprise" && nafExclu(r.codeNaf)) out.push(["var(--red)", `<b>Code NAF ${esc(nafNorm(r.codeNaf))} (${esc(nafExclu(r.codeNaf))}) :</b> secteur exclu (loi Évin, jeux d'argent). Pas de partenariat sportif possible ; à vérifier si l'activité réelle est différente.`]);
+  { const ia = inact(r), st = r.o === "opp" ? r.etape : r.relation; if (ia.inactif) out.push(["var(--danger)", ia.motif === "relance" ? `<b>Relance dépassée de ${ia.jours} jour${ia.jours > 1 ? "s" : ""}</b> (prévue le ${dfr(r.relance)}). Relancez, puis notez-le ou reportez la date de relance.` : `<b>Sans action depuis ${ia.jours} jours</b> à l'étape « ${esc(st)} » (alerte à ${INACT()[r.o][st]} jours). Ajoutez une note, une tâche datée ou changez l'étape.`]); }
+  if ((r.o === "opp" ? r.etape : r.relation) === "En pause" && ["opp", "porteur"].includes(r.o)) out.push(["var(--st-pause)", r.reprise ? `<b>En pause jusqu'au ${dfr(r.reprise)}.</b> Rappel ce jour-là dans Ma journée.` : `<b>En pause sans date de reprise.</b> Indiquez une date de reprise (Modifier) pour être rappelé ; aucune alerte d'inactivité en pause.`]);
   if (r.o === "porteur" && r.scoreDate && r.scoreDate < addMonths(t, -12) && !["Perdu", "Terminé"].includes(r.relation)) out.push(["var(--orange)", `<b>Score de sponsorabilité à refaire :</b> le dernier date du ${dfr(r.scoreDate)} (plus de 12 mois).`]);
   if (r.o === "opp") {
     const ent = get(r.entreprise), por = get(r.porteur), k = oc(r);
@@ -1983,6 +2103,11 @@ function vSettings() {
     <h3 class="tiny" style="text-transform:uppercase;font-weight:600;margin:0 0 6px">Opportunités (entreprises)</h3><div class="ff">${STAGES.filter(s => !s.closed).map(s => `<div class="fld"><label for="pr-o-${esc(s.v)}">${esc(s.v)} (%)</label><input id="pr-o-${esc(s.v)}" data-proba="opp|${esc(s.v)}" inputmode="decimal" value="${String(Math.round(s.p * 1000) / 10).replace(".", ",")}"></div>`).join("")}</div>
     <h3 class="tiny" style="text-transform:uppercase;font-weight:600;margin:16px 0 6px">Porteurs (vente du Pack)</h3><div class="ff">${REL.filter(s => !s.closed && !s.done).map(s => `<div class="fld"><label for="pr-p-${esc(s.v)}">${esc(s.v)} (%)</label><input id="pr-p-${esc(s.v)}" data-proba="porteur|${esc(s.v)}" inputmode="decimal" value="${String(Math.round(s.p * 1000) / 10).replace(".", ",")}"></div>`).join("")}<div class="fld"><label for="c-packDefaut">Prix du Pack par défaut (€)</label><input id="c-packDefaut" data-cfg="packDefaut" data-m="1" inputmode="decimal" value="${esc(S.cfg.packDefaut ?? 890)}"></div></div>
     <p class="tiny">« Ventes probables » = montant × probabilité de l'étape (modifiable sur chaque opportunité). Porteurs : « Packs probables » du rapport Revenus = prix du Pack (ou prix par défaut) × probabilité. Les nouvelles valeurs s'appliquent aux opportunités qui changent d'étape. <button class="btn sm" data-reset-proba="1">Probabilités par défaut</button></p></div></div>
+  <div class="card" id="inactcard"><div class="ch"><h2>Délais d'inactivité</h2></div><div class="cb">
+    <p class="small" style="margin-top:0">Une fiche devient inactive quand sa date de relance est dépassée, ou quand elle reste ce nombre de jours (calendaires) sans note, activité, entretien, tâche datée ni changement d'étape. Elle apparaît alors dans Ma journée, dans la vue en colonnes et sur sa fiche. Vide ou 0 : jamais.</p>
+    <h3 class="tiny" style="text-transform:uppercase;font-weight:600;margin:0 0 6px">Opportunités (entreprises)</h3><div class="ff">${STAGES.filter(s => !INACT_JAMAIS.includes(s.v)).map(s => `<div class="fld"><label for="in-o-${esc(s.v)}">${esc(s.v)} (jours)</label><input id="in-o-${esc(s.v)}" data-inact="opp|${esc(s.v)}" inputmode="numeric" value="${INACT().opp[s.v] || ""}" placeholder="jamais"></div>`).join("")}</div>
+    <h3 class="tiny" style="text-transform:uppercase;font-weight:600;margin:16px 0 6px">Porteurs (vente du Pack et mandat)</h3><div class="ff">${REL.filter(s => !INACT_JAMAIS.includes(s.v)).map(s => `<div class="fld"><label for="in-p-${esc(s.v)}">${esc(s.v)} (jours)</label><input id="in-p-${esc(s.v)}" data-inact="porteur|${esc(s.v)}" inputmode="numeric" value="${INACT().porteur[s.v] || ""}" placeholder="jamais"></div>`).join("")}</div>
+    <p class="tiny">Valeurs du service Finance et commercial (30/11/2026) : 10 jours après un contact ou un échange, 7 jours après une proposition ou en négociation, 14 jours pour un Pack en cours, 30 jours sous mandat. En pause : pas d'alerte, rappel à la date de reprise. <button class="btn sm" data-reset-inact="1">Délais par défaut</button></p></div></div>
   <div class="card"><div class="ch"><h2>Taux fiscaux (coût net des sponsors)</h2></div><div class="cb"><div class="ff">${SET_F.slice(11).map(fld).join("")}</div><p class="tiny">Taux vérifiés le 24/11/2026 (art. 238 bis et 219 CGI). <button class="btn sm" data-reset-tax="1">Revenir aux taux par défaut</button></p></div></div>
   </section>
   <section class="setsec" id="set-sauvegarde"><h2 class="sth">Sauvegarde et synchronisation</h2>
@@ -2946,6 +3071,8 @@ document.addEventListener("click", e => {
   if (d.rmline && FORM) { collectForm(); const [k, i] = d.rmline.split("|"); FORM.r[k].splice(+i, 1); const sc = $("#modal").scrollTop; renderForm(false); $("#modal").scrollTop = sc; return; }
   if (d.noimg && FORM) { collectForm(); FORM.r[d.noimg] = null; const sc = $("#modal").scrollTop; renderForm(false); $("#modal").scrollTop = sc; return; }
   if (d.themeSet) { lsSet(CONFIG.key + ":theme", d.themeSet); applyTheme(); render(); return; }
+  if (d.resetInact) { S.cfg.inact = { opp:{}, porteur:{} }; save("cfg"); render(); toast("Délais d'inactivité par défaut rétablis."); return; }
+  if (d.l1sent) { lsSet(CONFIG.key + ":l1:" + d.l1sent, true); render(); toast("Registre du mois noté comme envoyé."); return; }
   if (d.resetProba) { S.cfg.proba = { opp:{}, porteur:{} }; applyProba(); save("cfg"); render(); toast("Probabilités par défaut rétablies."); return; }
   if (d.resetTax) { S.cfg.tax = { ...TAX }; save("cfg"); render(); toast("Taux par défaut rétablis."); return; }
   if (el.id === "exp") { exportData(); return; }
@@ -3009,6 +3136,7 @@ document.addEventListener("input", e => {
   if (d.gpath && t.tagName !== "SELECT") { guidesSet(d.gpath, d.gnum ? (num(t.value) ?? 0) : t.value); return; }
   if (d.gopts) { guidesSet(d.gopts, t.value.split(";").map(x => x.trim()).filter(Boolean)); return; }
   if (d.cfg) { const v = num(t.value); if (v !== null) { cfgSet(d.cfg, v / (+d.m || 1)); save("cfg"); } return; }
+  if (d.inact) { const [o, st] = d.inact.split("|"), raw = t.value.trim(), v = raw === "" ? 0 : num(raw); if (v !== null && v >= 0 && v <= 365) { S.cfg.inact = S.cfg.inact || { opp:{}, porteur:{} }; S.cfg.inact[o] = S.cfg.inact[o] || {}; S.cfg.inact[o][st] = Math.round(v); save("cfg"); } return; }
   if (d.proba) { const [o, st] = d.proba.split("|"), v = num(t.value); if (v !== null && v >= 0 && v <= 100) { S.cfg.proba = S.cfg.proba || {}; S.cfg.proba[o] = S.cfg.proba[o] || {}; S.cfg.proba[o][st] = v / 100; applyProba(); save("cfg"); } return; }
 });
 document.addEventListener("submit", e => {
@@ -3520,7 +3648,7 @@ function loadDemo() {
   mk("o3", { o:"opp", porteur:id.p1, entreprise:id.e2, type:"Parrainage", etape:"Rendez-vous réalisé", proba:0.25, montant:1500, relance:addDays(t, -1), prochaine:"Confirmer le rendez-vous", presente:addDays(t, -10) });
   mk("o4", { o:"opp", porteur:id.p2, entreprise:id.e1, contact:id.c1, type:"Ambassadeur / influence", etape:"Proposition envoyée", proba:0.4, montant:10000, cloture:addDays(t, 30), relance:addDays(t, 5), presente:addDays(t, -30) });
   mk("o5", { o:"opp", porteur:id.p2, entreprise:id.e3, type:"Parrainage", etape:"Contactée", proba:0.1, montant:5000, relance:addDays(t, 6) });
-  mk("o6", { o:"opp", porteur:id.p3, entreprise:id.e1, type:"Mécénat", etape:"Négociation", proba:0.7, montant:15000, forfait:1200, cloture:addDays(t, 45) });
+  mk("o6", { o:"opp", porteur:id.p3, entreprise:id.e1, type:"Mécénat", etape:"Négociation", etapeLe:addDays(t, -12), proba:0.7, montant:15000, forfait:1200, cloture:addDays(t, 45) });
   mk("o7", { o:"opp", porteur:id.p1, entreprise:id.e4, type:"Parrainage", etape:"Perdu", proba:0, montant:4000, raisonPerte:"Pas d'intérêt" });
   mk("k1", { o:"contrat", numero:"EXEMPLE-PAR-001", type:"Tripartite (délégation de paiement)", statut:"Actif", porteur:id.p1, entreprise:id.e1, opp:id.o1, signature:addDays(t, -18), debut:addDays(t, -15), fin:addMonths(t, 7), montant:12000, echeances:2, encaisse:1150, contreparties:[{ type:"Logo sur tenue", desc:"Maillot domicile", qte:1, valeur:6000, livre:true }, { type:"Hospitalité / VIP", desc:"Loge", qte:4, valeur:400, livre:false }, { type:"Réseaux sociaux", desc:"Post de présentation", qte:3, valeur:300, livre:false }] });
   mk("k2", { o:"contrat", numero:"EXEMPLE-MAN-001", type:"Mandat porteur", statut:"Actif", porteur:id.p1, signature:addMonths(t, -2), debut:addMonths(t, -2), fin:addMonths(t, 10), montant:3000, echeances:12, encaisse:500 });
@@ -3582,7 +3710,7 @@ window.addEventListener("online", () => syncNow());
 async function boot() {
   const [items, del, cfg] = await Promise.all(["items", "del", "cfg"].map(k => store.get(k)));
   S.items = items || {}; S.del = del || {};
-  if (cfg) S.cfg = { ...S.cfg, ...cfg, grid:{ ...GRID, ...(cfg.grid || {}) }, tax:{ ...TAX, ...(cfg.tax || {}) }, proba:{ opp:{ ...(cfg.proba?.opp || {}) }, porteur:{ ...(cfg.proba?.porteur || {}) } } };
+  if (cfg) S.cfg = { ...S.cfg, ...cfg, grid:{ ...GRID, ...(cfg.grid || {}) }, tax:{ ...TAX, ...(cfg.tax || {}) }, proba:{ opp:{ ...(cfg.proba?.opp || {}) }, porteur:{ ...(cfg.proba?.porteur || {}) } }, inact:{ opp:{ ...(cfg.inact?.opp || {}) }, porteur:{ ...(cfg.inact?.porteur || {}) } } };
   if (S.cfg.objectif === 16240) { S.cfg.objectif = 15840; save("cfg"); }   /* v1.4.1 : objectif 2027 du prévisionnel du 26/11/2026 (l'ancien défaut était 16 240 €) */
   applyProba();
   if (migrateAll(S.items)) { save("items"); SYNC.dirty = true; }
