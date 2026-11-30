@@ -1506,8 +1506,8 @@ function cpChips(lines, showLivre) {
 }
 
 /* ═════════ navigation (adresse #/…) ═════════ */
-const NAV = [["#/", "Accueil", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/rapports", "Rapports", "rapport"]];
-const TABS = [["#/", "Accueil", "home"], ["#/porteurs", "Porteurs", "porteur"], ["#/entreprises", "Entreprises", "entreprise"], ["#/opportunites", "Opportunités", "opp"], ["#/plus", "Plus", "more"]];
+const NAV = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/rapports", "Rapports", "rapport"]];
+const TABS = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur"], ["#/entreprises", "Entreprises", "entreprise"], ["#/opportunites", "Opportunités", "opp"], ["#/plus", "Plus", "more"]];
 const SLUG = { porteurs:"porteur", entreprises:"entreprise", contacts:"contact", opportunites:"opp", contrats:"contrat", activites:"act" };
 const listUrl = o => { const k = Object.keys(SLUG).find(x => SLUG[x] === o); return k ? "#/" + k : "#/l/" + o; };
 function route() { const h = location.hash.replace(/^#\/?/, ""); const [path, qs] = h.split("?"); return { p:path.split("/").filter(Boolean), q:new URLSearchParams(qs || "") }; }
@@ -1785,7 +1785,7 @@ function vKanban(rows) {
 /* ═════════ FICHE (page d'enregistrement) ═════════ */
 function vRecord(id) {
   const r = get(id);
-  if (!r) return `<div class="card"><div class="empty">Cet enregistrement n'existe plus. <a href="#/">Retour à l'accueil</a></div></div>`;
+  if (!r) return `<div class="card"><div class="empty">Cet enregistrement n'existe plus. <a href="#/">Retour à Ma journée</a></div></div>`;
   if (r.o === "entretien") return vEntretienRecap(r);
   if (!OBJ[r.o]) return `<div class="card"><div class="empty">Enregistrement de réglages. <a href="#/reglages">Réglages</a></div></div>`;
   rememberRecent(id);
@@ -2507,7 +2507,7 @@ function entPoints(r) {
 /* ---------- affichage du mode en direct ---------- */
 function vEntretien(id, sub) {
   const rec = get(id);
-  if (!rec) return `<div class="card"><div class="empty">Cet entretien n'existe plus. <a href="#/">Retour à l'accueil</a></div></div>`;
+  if (!rec) return `<div class="card"><div class="empty">Cet entretien n'existe plus. <a href="#/">Retour à Ma journée</a></div></div>`;
   if (!GC()) return `<div class="card"><div class="empty">Le contenu des guides n'est pas importé sur cet appareil. <a href="#/reglages">Réglages › Guides d'entretien</a></div></div>`;
   entLoad(id);
   if (sub === "fin") return vEntretienFin();
