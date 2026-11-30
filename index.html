@@ -549,6 +549,19 @@ table.list tbody tr.kb td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
   .kpirow .kpi{flex:0 0 46%;scroll-snap-align:start;padding:12px 14px}
   .jl .when{min-width:0}
 }
+/* Contreparties et bilan (lot 3, v2.2.0) */
+table.list.cptable td{vertical-align:middle;white-space:normal;padding:6px 10px;max-width:none}table.list.cptable th{padding:0 10px}table.list.cptable td:nth-child(3),table.list.cptable td:nth-child(4){min-width:120px}table.list.cptable td:nth-child(2),table.list.cptable td:nth-child(5),table.list.cptable td:nth-child(6){white-space:nowrap}.cptable .btn.sm{padding:4px 8px}.cptable .cpr{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+table.list.cptable td:last-child{white-space:nowrap}
+.bilan{background:var(--logo-bg);color:var(--print-tx);border-radius:10px;padding:28px 32px;max-width:900px}
+.bilan header{display:flex;gap:18px;align-items:center;border-bottom:2px solid var(--print-ti);padding-bottom:12px;margin-bottom:14px}
+.bilan .bl-logo{font-size:22px;color:var(--print-ti)}.bilan h1{font-size:22px;margin:0;color:var(--print-ti)}.bilan h2{font-size:15px;color:var(--print-ti);margin:18px 0 6px;text-transform:uppercase;letter-spacing:.06em}
+.bilan p{margin:2px 0}.bilan a{color:var(--print-ti)}
+.bilan table{width:100%;border-collapse:collapse;font-size:13px}.bilan th,.bilan td{border:1px solid color-mix(in srgb,var(--print-tx) 25%,transparent);padding:6px 8px;text-align:left;vertical-align:top}
+.bilan .bl-kv th{width:22%;font-weight:600}
+.bilan .bl-th{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.bilan figure{margin:0}.bilan img{width:100%;height:120px;object-fit:cover;border-radius:4px;display:block}.bilan figcaption{font-size:10px;word-break:break-all}
+.bilan footer{margin-top:18px;font-size:11px;border-top:1px solid var(--print-ti);padding-top:6px}
+@media print{html.printbilan body *{visibility:hidden}html.printbilan .bilan,html.printbilan .bilan *{visibility:visible}html.printbilan .bilan{position:absolute;left:0;top:0;max-width:none;width:100%;padding:0;border-radius:0}html.printbilan .noprint{display:none!important}}
 /* fiche (5.3, 8.5, 8.8) */
 .rhead{background:transparent;border:0;padding:0;margin-bottom:16px}
 .crumb{font-size:13px;color:var(--tx-2);margin-bottom:8px}.crumb a{color:var(--tx-2)}
@@ -961,6 +974,70 @@ function inactivite(r, acts, reglages, auj) {
   const j = daysBetween(last, auj);
   return j >= n ? { inactif:true, jours:j, motif:"sans action" } : none;
 }
+/* ── Contreparties et preuves (lot 3, refonte 5.6 v1.3, option B : photos dans Google Drive seulement, toujours compressées) ── */
+const CP_PREUVES = ["Photo du support", "Publication en ligne", "Document PDF", "Attestation du porteur", "Aucune"];
+const PV_MAX = 1600, PV_Q = 0.75, PV_KO = 400 * 1024;
+/* Statut calculé d'une ligne de contrepartie */
+function cpStatut(l, auj) {
+  if (!l) return "";
+  if (l.livre) return l.typePreuve !== "Aucune" && !l.preuveRecue ? "Livrée sans preuve" : "Livrée";
+  return l.datePrevue && auj && l.datePrevue < auj ? "En retard" : "À livrer";
+}
+/* Texte d'un nom de fichier : sans accents, minuscules, lettres, chiffres et « - » */
+function pvSlug(s, max = 30) {
+  const t = String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (t.slice(0, max).replace(/-+$/, "")) || "preuve";
+}
+const pvNum = n => String(n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "sans-numero";
+/* Règle de nom : AAAA-MM-JJ_<n° du contrat>_<contrepartie>_<n>.jpg (ou .pdf) */
+const PV_RE = /^\d{4}-\d{2}-\d{2}_[A-Za-z0-9-]+_[a-z0-9-]+_\d+\.(jpg|pdf)$/;
+function pvName(date, numero, cp, n, ext = "jpg") { return `${date}_${pvNum(numero)}_${pvSlug(cp)}_${n}.${ext}`; }
+/* Premier nom libre (n = 1, 2…) : n'écrase jamais un fichier existant */
+function pvNextName(existing, date, numero, cp, ext = "jpg") { const has = existing instanceof Set ? existing : new Set(existing || []); let n = 1; while (has.has(pvName(date, numero, cp, n, ext))) n++; return pvName(date, numero, cp, n, ext); }
+/* Année du sous-dossier : celle du numéro du contrat (AAAA-TYP-NNN), sinon l'année donnée */
+function pvYear(numero, defaut) { const m = /^(\d{4})-/.exec(String(numero || "")); return m ? m[1] : String(defaut || ""); }
+/* Taille après réduction : 1600 px au plus sur le plus grand côté, jamais agrandie */
+function pvDims(w, h, max = PV_MAX) { const k = Math.min(1, max / Math.max(w, h)); return { w:Math.max(1, Math.round(w * k)), h:Math.max(1, Math.round(h * k)) }; }
+/* Nature d'un fichier d'après son nom, son type et ses premiers octets */
+function pvKind(name, type, head) {
+  const n = String(name || "").toLowerCase(), b = head || [], tag = (i, s) => s.split("").every((c, j) => b[i + j] === c.charCodeAt(0));
+  if (n.endsWith(".pdf") || type === "application/pdf" || tag(0, "%PDF")) return "pdf";
+  if (/\.(heic|heif)$/.test(n) || /hei[cf]/.test(type || "") || (tag(4, "ftyp") && ["heic", "heix", "hevc", "heim", "heis", "mif1", "msf1"].some(x => tag(8, x)))) return "heic";
+  if (b[0] === 0xFF && b[1] === 0xD8) return "jpeg";
+  if (b[0] === 0x89 && tag(1, "PNG")) return "png";
+  if (tag(0, "RIFF") && tag(8, "WEBP")) return "webp";
+  if (/\.(jpe?g)$/.test(n) || type === "image/jpeg") return "jpeg";
+  if (/\.(png|webp|gif|bmp)$/.test(n) || /^image\//.test(type || "")) return "image";
+  return "autre";
+}
+/* Métadonnées utiles d'une photo JPEG (EXIF) : date de prise de vue, orientation, présence d'une position GPS */
+function exifInfo(u8) {
+  const out = { date:"", orientation:1, gps:false };
+  if (!u8 || u8[0] !== 0xFF || u8[1] !== 0xD8) return out;
+  let p = 2;
+  while (p + 4 < u8.length && u8[p] === 0xFF) {
+    const mk = u8[p + 1], len = (u8[p + 2] << 8) | u8[p + 3];
+    if (mk === 0xDA || mk === 0xD9) break;
+    if (mk === 0xE1 && u8[p + 4] === 0x45 && u8[p + 5] === 0x78 && u8[p + 6] === 0x69 && u8[p + 7] === 0x66) {
+      const t = p + 10, le = u8[t] === 0x49, r16 = o => le ? u8[o] | (u8[o + 1] << 8) : (u8[o] << 8) | u8[o + 1], r32 = o => le ? (u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16) | (u8[o + 3] << 24)) >>> 0 : ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]) >>> 0;
+      const ifd = (off, fn) => { const a = t + off; if (a + 2 > u8.length) return; const n = r16(a); for (let i = 0; i < n; i++) { const e = a + 2 + i * 12; if (e + 12 > u8.length) return; fn(r16(e), r16(e + 2), r32(e + 4), e + 8); } };
+      const str = (cnt, vo) => { const a = cnt > 4 ? t + r32(vo) : vo; let s = ""; for (let i = 0; i < cnt - 1 && a + i < u8.length; i++) s += String.fromCharCode(u8[a + i]); return s; };
+      let exifOff = 0, dto = "", dtd = "";
+      ifd(r32(t + 4), (tag, ty, cnt, vo) => { if (tag === 0x0112) out.orientation = r16(vo) || 1; if (tag === 0x8769) exifOff = r32(vo); if (tag === 0x8825) out.gps = r32(vo) > 0; });
+      if (exifOff) ifd(exifOff, (tag, ty, cnt, vo) => { if (tag === 0x9003) dto = str(cnt, vo); if (tag === 0x9004) dtd = str(cnt, vo); });
+      const m = /^(\d{4}):(\d{2}):(\d{2})/.exec(dto || dtd || "");
+      if (m && m[1] !== "0000") out.date = `${m[1]}-${m[2]}-${m[3]}`;
+      return out;
+    }
+    p += 2 + len;
+  }
+  return out;
+}
+/* Rappel de janvier : contrats terminés depuis plus de 5 ans (le CRM ne supprime rien) */
+function preuvesAPurger(contrats, auj) {
+  const lim = addMonths(auj, -60);
+  return (contrats || []).filter(c => c && c.fin && c.fin < lim && !["Brouillon", "Généré", "Envoyé pour signature"].includes(c.statut)).sort((a, b) => a.fin.localeCompare(b.fin));
+}
 /* Numéro de semaine ISO 8601 */
 function isoWeek(s) { const d = parseYmd(s); if (!d) return 0; const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const wd = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - wd); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
 /* Contrat : commission due, échéancier, rappels, contreparties */
@@ -1072,14 +1149,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.1.0", // à garder identique à VERSION dans sw.js (partcrm-2.1.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.0", // à garder identique à VERSION dans sw.js (partcrm-2.2.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1163,7 +1240,7 @@ const CST = [{ v:"Brouillon", c:"var(--st-cible)" }, { v:"Généré", c:"var(--s
 const ACT_ST = [{ v:"À faire", c:"var(--st-prop)" }, { v:"Fait", c:"var(--st-signe)" }];
 const PATHS = { opp:["etape", STAGES], porteur:["relation", REL], contrat:["statut", CST] };
 const CP_TYPES = ["Logo sur tenue", "Panneau / banderole", "Naming", "Réseaux sociaux", "Site web", "Hospitalité / VIP", "Invitations", "Photo / vidéo", "Stand / présence événement", "Intervention / conférence", "Activation salariés", "Droit à l'image / ambassadeur", "Relations presse", "Autre"];
-const LINE_COLS = [{ k:"type", l:"Type", t:"select", o:CP_TYPES }, { k:"desc", l:"Description", t:"text" }, { k:"periode", l:"Période", t:"text" }, { k:"qte", l:"Qté", t:"number" }, { k:"valeur", l:"Valeur €", t:"money" }, { k:"preuve", l:"Preuve attendue", t:"text" }, { k:"livre", l:"Livrée", t:"bool" }];
+const LINE_COLS = [{ k:"type", l:"Type", t:"select", o:CP_TYPES }, { k:"desc", l:"Description", t:"text" }, { k:"periode", l:"Période", t:"text" }, { k:"datePrevue", l:"Date prévue", t:"date" }, { k:"qte", l:"Qté", t:"number" }, { k:"valeur", l:"Valeur €", t:"money" }, { k:"preuve", l:"Preuve attendue", t:"text" }, { k:"livre", l:"Livrée", t:"bool" }];
 /* Territoire et prospection (v1.3.0, Vaucluse) : listes utilisées par les fiches et l'import des fichiers du Marketing */
 const SECTEURS = ["Agroalimentaire", "Industrie", "BTP / construction", "Énergie / environnement", "Transport / logistique", "Commerce", "Automobile", "Hôtellerie / restauration", "Tourisme / loisirs", "Immobilier", "Banque / assurance", "Santé / social", "Services aux entreprises", "Services aux particuliers", "Numérique / communication", "Agriculture (hors viticulture)", "Autre"];
 const OLD_SECTEUR = { "Décolletage / mécanique":"Industrie", "Tourisme / montagne":"Tourisme / loisirs", "BTP":"BTP / construction", "Santé":"Santé / social", "Énergie":"Énergie / environnement", "Numérique":"Numérique / communication" };
@@ -1353,6 +1430,7 @@ const F = {
     { k:"commission", l:"Revenu Partenarium HT", t:"money", s:"Montants", help:"Vide = calcul automatique (grille, forfait mécénat ou honoraires)." },
     { k:"encaisse", l:"Déjà encaissé par Partenarium", t:"money", s:"Montants" },
     { k:"contreparties", l:"Contreparties", t:"lines", s:"Contreparties", wide:1 },
+    { k:"dossierPreuves", l:"Dossier des preuves (lien Google Drive)", t:"url", s:"Contreparties", wide:1, help:"Lien du dossier « Partenarium Preuves/<année>/<n° du contrat> » dans Google Drive, collé une fois (Drive › clic droit sur le dossier › Partager › Copier le lien)." },
     { k:"formule", l:"Formule choisie", t:"text", s:"Partenariat", show:r => ["Parrainage tripartite (délégation)", "Parrainage bipartite"].includes(r.type) },
     { k:"designation", l:"Désignation officielle", t:"text", s:"Partenariat", show:r => ["Parrainage tripartite (délégation)", "Parrainage bipartite"].includes(r.type), help:"Ex. Partenaire officiel du Club XY" },
     { k:"categorie", l:"Catégorie de partenaire", t:"text", s:"Partenariat", show:r => ["Parrainage tripartite (délégation)", "Parrainage bipartite"].includes(r.type) },
@@ -1414,7 +1492,7 @@ const store = (() => {
 const CFG0 = { grid:{ ...GRID }, tax:{ ...TAX }, objectif:15840, packDefaut:890, proba:{ opp:{}, porteur:{} }, inact:{ opp:{}, porteur:{} } };
 /* Délais d'inactivité en vigueur : réglages, sinon valeurs du service Finance et commercial ; 0 ou vide = jamais */
 const INACT = () => { const c = S.cfg.inact || {}; return { opp:{ ...INACT0.opp, ...(c.opp || {}) }, porteur:{ ...INACT0.porteur, ...(c.porteur || {}) } }; };
-const S = { items:{}, del:{}, cfg:JSON.parse(JSON.stringify(CFG0)), ui:{ sort:{}, view:{}, q:{}, kanban:matchMedia("(min-width:1024px)").matches, tab:{}, report:"pipeline", repMonth:"", repPorteur:"", repYear:"" } };
+const S = { items:{}, del:{}, cfg:JSON.parse(JSON.stringify(CFG0)), ui:{ cpv:0, cpg:"", entv:0, sort:{}, view:{}, q:{}, kanban:matchMedia("(min-width:1024px)").matches, tab:{}, report:"pipeline", repMonth:"", repPorteur:"", repYear:"" } };
 const saveT = {};
 function save(key) { clearTimeout(saveT[key]); saveT[key] = setTimeout(() => { if (key === "cfg") cleanDeep(S.cfg); store.set(key, S[key]); }, 200); }
 function putItem(id, data) {
@@ -1506,7 +1584,7 @@ function cpChips(lines, showLivre) {
 }
 
 /* ═════════ navigation (adresse #/…) ═════════ */
-const NAV = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/rapports", "Rapports", "rapport"]];
+const NAV = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contreparties", "Contreparties", "cp", "cp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/rapports", "Rapports", "rapport"]];
 const TABS = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur"], ["#/entreprises", "Entreprises", "entreprise"], ["#/opportunites", "Opportunités", "opp"], ["#/plus", "Plus", "more"]];
 const SLUG = { porteurs:"porteur", entreprises:"entreprise", contacts:"contact", opportunites:"opp", contrats:"contrat", activites:"act" };
 const listUrl = o => { const k = Object.keys(SLUG).find(x => SLUG[x] === o); return k ? "#/" + k : "#/l/" + o; };
@@ -1523,7 +1601,7 @@ function currentNav() {
 }
 function navCount(o) {
   if (!o) return "";
-  const n = o === "opp" ? all("opp").filter(isOpen).length : o === "contrat" ? all("contrat").filter(c => !["Terminé", "Résilié"].includes(c.statut)).length : all(o).length;
+  const n = o === "cp" ? cpRows().filter(x => ["À livrer", "En retard"].includes(x.st)).length : o === "opp" ? all("opp").filter(isOpen).length : o === "contrat" ? all("contrat").filter(c => !["Terminé", "Résilié"].includes(c.statut)).length : all(o).length;
   return n ? `<span class="n">${nb(n)}</span>` : "";
 }
 function saveState() {
@@ -1546,7 +1624,7 @@ function renderNav() {
   se.querySelector("svg").setAttribute("viewBox", "0 0 20 20"); se.querySelector("svg").setAttribute("fill", "none"); se.querySelector("svg").setAttribute("stroke", "currentColor"); se.querySelector("svg").setAttribute("stroke-width", "1.6"); se.querySelector("svg").setAttribute("stroke-linecap", "round");
   document.documentElement.classList.toggle("mini", !!lsGet(CONFIG.key + ":mini") || p[0] === "entretien");
   $("#minibtn span").textContent = document.documentElement.classList.contains("mini") ? "Déplier" : "Replier";
-  const inPlus = ["#/contacts", "#/contrats", "#/activites", "#/entretiens", "#/rapports", "#/reglages", "#/plus"].includes(cur);
+  const inPlus = ["#/contacts", "#/contreparties", "#/contrats", "#/activites", "#/entretiens", "#/rapports", "#/reglages", "#/plus"].includes(cur);
   $("#tabbar").innerHTML = TABS.map(([h, l, i]) => `<a href="${h}"${(h === "#/plus" ? inPlus : cur === h) ? ' aria-current="page"' : ""}>${svg(i)}${l}</a>`).join("");
 }
 let lastRoute = "";
@@ -1560,7 +1638,9 @@ function render() {
     else if (p[0] === "l" && p[1] === "entretien") { location.replace("#/rapports/entretiens"); return; }
     else if (p[0] === "l" && OBJ[p[1]]) html = vList(p[1]);
     else if (SLUG[p[0]]) html = vList(SLUG[p[0]]);
-    else if (p[0] === "entretiens") html = vReports("entretiens");
+    else if (p[0] === "entretiens") html = vEntretiens();
+    else if (p[0] === "contreparties") html = vContreparties();
+    else if (p[0] === "bilan") html = vBilan(p[1]);
     else if (p[0] === "entretien") html = vEntretien(p[1], p[2]);
     else if (p[0] === "r") html = vRecord(p[1]);
     else if (p[0] === "rapports") html = vReports(p[1]);
@@ -1568,6 +1648,7 @@ function render() {
     else if (p[0] === "plus") html = vPlus();
     else html = vHome();
   } catch (e) { console.error(e); html = `<div class="alert" style="--c:var(--red)">Erreur d'affichage : ${esc(e.message)}</div>`; }
+  document.documentElement.classList.toggle("printbilan", p[0] === "bilan");
   $("#app").innerHTML = html;
   if (location.hash !== lastRoute) { scrollTo(0, 0); lastRoute = location.hash; const sct = route().q.get("s"); if (p[0] === "reglages" && sct) setTimeout(() => document.getElementById("set-" + sct)?.scrollIntoView({ block:"start" }), 0); }
   afterRender();
@@ -1610,6 +1691,7 @@ function vHome() {
   return `<div class="jhead"><div><span class="lbl">${esc(dateLbl.charAt(0).toUpperCase() + dateLbl.slice(1))} · semaine ${isoWeek(t)}</span><h1>Ma journée</h1></div>
     <div class="jsum">${done ? `<b>${done}</b> chose${done > 1 ? "s" : ""} à faire${nLate ? ` · <span class="late">${nLate} en retard</span>` : ""}` : "Rien à faire aujourd'hui"}</div></div>
   ${bkAlert}
+  ${pvAlert("home")}
   ${homeReactivite()}
   ${!bkAlert && BK.dir && BK.perm === "granted" && Object.keys(S.items).length && lsGet(CONFIG.key + ":offline") !== today().slice(0, 7) ? `<div class="alert warn" id="offalert" style="margin-top:14px"><div style="flex:1"><b>Copie hors ligne du mois.</b> Copiez <b>partenarium-crm-mois-${today().slice(0, 7)}.json</b> du dossier « ${esc(BK.dirName)} » sur votre clé USB, puis débranchez-la. Sur la clé, gardez les 12 derniers fichiers.</div><button class="btn sm pri" data-offline="1">C'est fait</button></div>` : ""}
   ${rgpd.length ? `<div class="alert danger" style="margin-top:14px"><div style="flex:1"><b>RGPD : ${rgpd.length} contact${rgpd.length > 1 ? "s" : ""} à supprimer ou anonymiser</b> (aucun contact depuis plus de 3 ans) : ${rgpd.slice(0, 5).map(a => `<a href="#/r/${a.id}" title="${esc(a.why)}">${esc(a.name)}</a>`).join(" · ")}${rgpd.length > 5 ? ` et ${rgpd.length - 5} autre${rgpd.length > 6 ? "s" : ""}` : ""}.</div></div>` : ""}
@@ -1657,7 +1739,9 @@ function journee(t) {
   const mo = t.slice(0, 7), nM = all("porteur").filter(p => MANDAT.includes(p.relation)).length;
   if (+t.slice(8, 10) <= 5 && nM && !lsGet(CONFIG.key + ":l1:" + mo)) add({ kind:"Registre des présentations", title:`Lettre L1 à ${nM} porteur${nM > 1 ? "s" : ""} sous mandat`, detail:"Liste des entreprises présentées le mois dernier, avant le 5", date:t, whenTxt:"avant le 5", href:"#/rapports/presentations", c:"var(--warn)", btn:`<button class="btn sm" data-l1sent="${mo}">C'est envoyé</button>` });
   // rappels des contrats (reconduction, renouvellement, fin, contreparties) et échéances de paiement non encaissées
-  echeances(t).filter(e => e.date <= wk && e.date >= addDays(t, -30)).forEach(e => add({ kind:"Contrat", title:e.what, detail:e.sub, date:e.date, href:"#/r/" + e.id, c:"var(--st-signe)" }));
+  cpRows().filter(x => ["À livrer", "En retard"].includes(x.st) && x.l.datePrevue && x.l.datePrevue <= wk).forEach(x => add({ kind:"Contrepartie à livrer", title:`${x.l.type || "Contrepartie"} · ${x.c.numero || rname(x.c)}`, detail:[x.l.desc, rname(get(x.c.entreprise))].filter(Boolean).join(" · "), date:x.l.datePrevue, href:"#/contreparties?v=" + (x.st === "En retard" ? 1 : 0), cp:x.key, c:CP_ST[x.st] }));
+  if (t.slice(5, 7) === "01") { const pg = preuvesAPurger(all("contrat"), t); if (pg.length) add({ kind:"Preuves", title:"Supprimer les preuves des contrats terminés depuis plus de 5 ans", detail:pg.slice(0, 4).map(c => c.numero || rname(c)).join(", ") + (pg.length > 4 ? ` et ${pg.length - 4} autre${pg.length > 5 ? "s" : ""}` : ""), date:t, whenTxt:"en janvier", href:"#/contreparties?v=3&purge=1", c:"var(--warn)" }); }
+  echeances(t).filter(e => e.date <= wk && e.date >= addDays(t, -30) && !(e.what.startsWith("Contreparties à livrer") && cpRows().some(x => x.c.id === e.id && x.l.datePrevue))).forEach(e => add({ kind:"Contrat", title:e.what, detail:e.sub, date:e.date, href:"#/r/" + e.id, c:"var(--st-signe)" }));
   all("contrat").filter(c => ["Signé", "Actif"].includes(c.statut)).forEach(c => { const k = cc(c); let cum = 0; k.ech.forEach(e => { cum += e.com; if (e.date && e.date <= wk && e.date >= addDays(t, -60) && cum > (k.encaisse || 0) + 0.01) add({ kind:"Paiement attendu", title:`Échéance ${e.n} · ${rname(c)}`, detail:`${eur(e.montant)} du sponsor · ${eur(e.com)} pour Partenarium`, date:e.date, href:"#/r/" + c.id, c:"var(--warn)" }); }); });
   const rank = x => x.late ? 0 : 1;
   out.sort((a, b) => rank(a) - rank(b) || (a.date || "9999").localeCompare(b.date || "9999") || (b.inactive || 0) - (a.inactive || 0));
@@ -1782,6 +1866,123 @@ function vKanban(rows) {
   <p class="tiny">Glissez une carte d'une colonne à l'autre pour changer l'étape (sur ordinateur). Les opportunités perdues ou en pause sont dans la vue « Perdues ou en pause ».</p>`;
 }
 
+/* ═════════ CONTREPARTIES (lot 3, refonte 5.6) ═════════ */
+const CP_ST = { "À livrer":"var(--st-contact)", "En retard":"var(--danger)", "Livrée":"var(--st-signe)", "Livrée sans preuve":"var(--warn)" };
+const cpPill = l => { const s = cpStatut(l, today()); return pill(s, CP_ST[s]); };
+/* Toutes les lignes de contreparties des contrats signés ou en cours */
+function cpRows() {
+  const t = today(), out = [];
+  all("contrat").filter(c => !["Brouillon", "Résilié"].includes(c.statut)).forEach(c => (c.contreparties || []).forEach((l, i) => out.push({ c, l, i, key:c.id + "|" + i, st:cpStatut(l, t) })));
+  return out;
+}
+function cpSet(key, fn) { const [cid, i] = key.split("|"), c = get(cid); if (!c) return; putItem(cid, { ...c, contreparties:(c.contreparties || []).map((l, j) => j === +i ? fn(l) : l) }); render(); if (CPD && CPD.key === key) cpDialog(cid, i); }
+const CP_VIEWS = [["À livrer (30 jours)", x => x.st === "À livrer" && (!x.l.datePrevue || x.l.datePrevue <= addDays(today(), 30))], ["En retard", x => x.st === "En retard"], ["Livrées sans preuve", x => x.st === "Livrée sans preuve"], ["Toutes", () => true]];
+const CP_REGLES = ["Photographiez le support, pas les personnes.", "Aucun mineur reconnaissable sans l'autorisation signée des deux parents (modèle 13 du kit).", "Hospitalités : gardez le nombre d'invités et la liste reçue du porteur dans Drive, sans la recopier dans le CRM.", "Une photo de preuve n'est jamais réutilisée pour la communication de Partenarium sans l'accord écrit du porteur, du partenaire et des personnes reconnaissables."];
+const PV_AIDE_TEL = "Prenez la photo, puis importez-la dans le dossier des preuves du contrat avec l'application Google Drive (dossier › + › Importer). Elle sera compressée à la prochaine ouverture du CRM sur le PC.";
+function vContreparties() {
+  { const qv = route().q.get("v"); if (qv !== null && qv !== "" && lastRoute !== location.hash) S.ui.cpv = +qv; }
+  const vi = Math.min(S.ui.cpv || 0, CP_VIEWS.length - 1), all_ = cpRows(), rows = all_.filter(CP_VIEWS[vi][1]).sort((a, b) => (a.l.datePrevue || "9999").localeCompare(b.l.datePrevue || "9999") || (a.c.numero || "").localeCompare(b.c.numero || ""));
+  const g = S.ui.cpg || "", purge = route().q.get("purge") === "1", t = today(), tel = pvPhone();
+  const key = x => g === "contrat" ? x.c.id : g === "entreprise" ? (x.c.entreprise || "") : "";
+  const groups = []; rows.forEach(x => { const k = key(x); let G = groups.find(y => y.k === k); if (!G) groups.push(G = { k, l:g === "contrat" ? rname(x.c) : g === "entreprise" ? (rname(get(x.c.entreprise)) || "Sans entreprise") : "", rows:[] }); G.rows.push(x); });
+  const prv = x => `${esc(x.l.typePreuve || "Type de preuve à choisir")}${x.l.lienPreuve ? ` · <a href="${esc(x.l.lienPreuve)}" target="_blank" rel="noopener">lien</a>` : ""}`;
+  const tr = x => `<tr data-cpedit="${x.key}" style="cursor:pointer"><td><b>${esc(x.l.type || "Contrepartie")}${x.l.qte ? " ×" + nb(x.l.qte) : ""}</b>${x.l.desc ? `<div class="small muted">${esc(x.l.desc)}</div>` : ""}</td><td><a href="#/r/${x.c.id}">${esc(x.c.numero || rname(x.c))}</a></td><td>${esc(rname(get(x.c.porteur)) || "")}</td><td>${esc(rname(get(x.c.entreprise)) || "")}</td><td class="${x.st === "En retard" ? "late" : ""}">${dfr(x.l.datePrevue) || "à préciser"}</td><td class="n num">${x.l.valeur ? eur(x.l.valeur) : ""}</td>
+      <td><label class="cpr" title="Preuve reçue"><input type="checkbox" class="check" data-cprecue="${x.key}" ${x.l.preuveRecue ? "checked" : ""} aria-label="Preuve reçue"> <span>${prv(x)}</span></label></td><td>${pill(x.st, CP_ST[x.st])}</td><td>${x.l.livre ? "" : `<button class="btn sm" data-cplivrer="${x.key}">Marquer livrée</button>`}</td></tr>`;
+  const card = x => `<div class="lcard" data-cpedit="${x.key}"><span class="oico" style="--c:${CP_ST[x.st]};width:34px;height:34px">${svg("cp", 2)}</span><div class="t"><b>${esc(x.l.type || "Contrepartie")} · ${esc(x.c.numero || "")}</b><span>${esc([rname(get(x.c.entreprise)), x.l.datePrevue ? "prévue le " + dfr(x.l.datePrevue) : ""].filter(Boolean).join(" · "))}</span><span>${prv(x)}${x.l.preuveRecue ? " · reçue" : ""}</span></div><div class="r">${pill(x.st, CP_ST[x.st])}</div></div>`;
+  const pg = preuvesAPurger(all("contrat"), t);
+  return `<div class="lhead"><div class="t"><span class="lbl">Contrats</span><h1>Contreparties<span class="cnt">${nb(rows.length)}</span></h1></div>
+    ${tel ? "" : `<label class="btn" style="gap:6px">Regrouper <select data-cpgroup="1" style="border:0;background:transparent;color:inherit;font:inherit"><option value="">non</option><option value="contrat"${g === "contrat" ? " selected" : ""}>par contrat</option><option value="entreprise"${g === "entreprise" ? " selected" : ""}>par entreprise</option></select></label>`}
+    ${!tel && BK.can ? `<button class="btn" data-pvpass="1">Compresser les preuves</button>` : ""}</div>
+  <div class="vtabs" role="tablist" aria-label="Vues">${CP_VIEWS.map(([l, f], i) => `<button data-cpv="${i}" aria-pressed="${i === vi}">${l} <span class="tiny">${all_.filter(f).length}</span></button>`).join("")}</div>
+  ${pvAlert("cp")}
+  ${purge ? `<div class="card" id="pvpurge" style="margin-bottom:14px"><div class="ch"><h2>Preuves à supprimer (contrats terminés depuis plus de 5 ans)</h2></div><div class="cb">${pg.length ? pg.map(c => `<div class="item"><div class="t"><b><a href="#/r/${c.id}">${esc(c.numero || rname(c))}</a></b><span>terminé le ${dfr(c.fin)} · dossier « ${esc(PV.dirName || "Partenarium Preuves")}/${esc(pvYear(c.numero, (c.fin || "").slice(0, 4)))}/${esc(pvNum(c.numero))} »</span></div>${c.dossierPreuves ? `<a class="btn sm" href="${esc(c.dossierPreuves)}" target="_blank" rel="noopener">Ouvrir le dossier</a>` : ""}</div>`).join("") : `<div class="empty">Aucun contrat terminé depuis plus de 5 ans.</div>`}<p class="tiny">C'est vous qui supprimez ces dossiers dans Google Drive ; le CRM ne supprime aucun fichier. Le contrat signé, le procès-verbal de livraison et les factures restent conservés 10 ans.</p></div></div>` : ""}
+  ${rows.length ? (tel ? `<div class="card">${rows.map(card).join("")}</div>` : groups.map(G => `${G.l ? `<h3 class="jsub" style="margin:16px 0 6px">${esc(G.l)}</h3>` : ""}<div class="tablewrap"><table class="list cptable"><thead><tr><th>Contrepartie</th><th>Contrat</th><th>Porteur</th><th>Entreprise</th><th>Date prévue</th><th class="n">Valeur</th><th>Preuve</th><th>Statut</th><th></th></tr></thead><tbody>${G.rows.map(tr).join("")}</tbody></table></div>`).join(""))
+    : `<div class="card"><div class="empty">${FOX}Aucune contrepartie dans cette vue. Les contreparties se saisissent sur la fiche du contrat (« Modifier »).</div></div>`}
+  <div class="card" style="margin-top:16px"><div class="ch"><h2>Preuves : les règles</h2></div><div class="cb"><ul class="small" style="margin:0;padding-left:18px">${CP_REGLES.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p class="small" style="margin-bottom:0">${tel ? esc(PV_AIDE_TEL) : `Les photos sont rangées dans Google Drive (« ${esc(PV.dirName || "Partenarium Preuves")}/année/n° du contrat ») et toujours compressées (1600 px au plus, JPEG 75 %, date de prise de vue dans le nom, localisation effacée). Le CRM ne garde aucune photo : seulement le type de preuve, le lien et la case « preuve reçue ».`}</p></div></div>`;
+}
+let CPD = null;     // contrepartie ouverte dans le dialogue
+function cpDialog(cid, i) {
+  const c = get(cid), l = c && (c.contreparties || [])[+i]; if (!l) return;
+  CPD = { key:cid + "|" + i, cid, i:+i };
+  const tel = pvPhone(), st = cpStatut(l, today()), sel = (k, o, v) => `<select id="cp-${k}" name="${k}"><option value=""></option>${o.map(x => `<option${v === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  const fld = (k, lab, html, wide) => `<div class="fld${wide ? " wide" : ""}"><label for="cp-${k}">${lab}</label>${html}</div>`;
+  $("#modal").innerHTML = `<form class="dlg" id="cpform" novalidate style="max-width:760px"><header><span class="oico" style="--c:${CP_ST[st]};width:30px;height:30px">${svg("cp", 2)}</span><h2>Contrepartie · ${esc(c.numero || rname(c))}</h2>${pill(st, CP_ST[st])}<button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header>
+    <div class="db"><div class="fsec"><div class="ff">
+      ${fld("type", "Type", sel("type", CP_TYPES, l.type))}${fld("desc", "Description", `<input id="cp-desc" name="desc" value="${esc(l.desc || "")}">`)}
+      ${fld("periode", "Période", `<input id="cp-periode" name="periode" value="${esc(l.periode || "")}">`)}${fld("datePrevue", "Date prévue", `<input type="date" id="cp-datePrevue" name="datePrevue" value="${esc(l.datePrevue || "")}">`)}
+      ${fld("qte", "Quantité", `<input id="cp-qte" name="qte" inputmode="decimal" value="${esc(l.qte ?? "")}">`)}${fld("valeur", "Valeur (€)", `<input id="cp-valeur" name="valeur" inputmode="decimal" value="${l.valeur ?? ""}">`)}
+      ${fld("preuve", "Preuve attendue (contrat)", `<input id="cp-preuve" name="preuve" value="${esc(l.preuve || "")}">`)}${fld("dateLivraison", "Date de livraison", `<input type="date" id="cp-dateLivraison" name="dateLivraison" value="${esc(l.dateLivraison || "")}">`)}
+      <div class="fld"><label><input type="checkbox" id="cp-livre" name="livre" ${l.livre ? "checked" : ""}> Livrée</label></div>
+      ${fld("typePreuve", "Type de preuve", sel("typePreuve", CP_PREUVES, l.typePreuve))}
+      <div id="cpmsg" class="alert warn wide" hidden style="margin:0"><div><b>Photographiez le support, pas les personnes.</b> Aucun mineur reconnaissable. Rangez la photo dans le dossier des preuves du contrat (Google Drive).</div></div>
+      ${fld("lienPreuve", "Lien de la preuve (publication ou fichier Drive)", `<input type="url" id="cp-lienPreuve" name="lienPreuve" placeholder="https://" value="${esc(l.lienPreuve || "")}">`, 1)}
+      <div class="fld"><label><input type="checkbox" id="cp-preuveRecue" name="preuveRecue" ${l.preuveRecue ? "checked" : ""}> Preuve reçue</label></div>
+      ${fld("commentaire", "Commentaire (par exemple : visage flouté)", `<textarea id="cp-commentaire" name="commentaire">${esc(l.commentaire || "")}</textarea>`, 1)}
+    </div></div>
+    <div class="fsec"><h3>Preuves</h3>${tel ? `<p class="small" id="pvaide">${esc(PV_AIDE_TEL)}</p>` : `<p class="small">Photos reçues par courriel, captures d'écran ou PDF : le CRM compresse les images, garde les PDF tels quels et les range dans « ${esc(PV.dirName || "Partenarium Preuves")}/${esc(pvYear(c.numero, today().slice(0, 4)))}/${esc(pvNum(c.numero))} ». Rien n'est gardé dans le CRM.</p>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${!tel && BK.can ? (PV.dir ? `<label class="btn pri filebtn" tabindex="0" role="button" id="pvaddbtn">Ajouter des preuves<input type="file" data-pvfiles="${cid}|${i}" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple hidden></label>` : `<button type="button" class="btn" data-pvdir="1">Choisir le dossier « Partenarium Preuves »</button>`) : ""}
+      ${c.dossierPreuves ? `<a class="btn" href="${esc(c.dossierPreuves)}" target="_blank" rel="noopener">Ouvrir le dossier des preuves</a>` : `<span class="small muted">Lien du dossier à coller sur la fiche du contrat (champ « Dossier des preuves »).</span>`}</div></div>
+    </div>
+    <footer><button type="button" class="btn" data-close="1">Annuler</button><button type="button" class="btn pri" data-cpsave="1">Enregistrer</button></footer></form>`;
+  $("#modal").hidden = false; document.body.style.overflow = "hidden";
+}
+function cpSave() {
+  if (!CPD) return; const f = $("#cpform"), v = k => f.elements[k];
+  const upd = { type:v("type").value, desc:v("desc").value.trim(), periode:v("periode").value.trim(), datePrevue:v("datePrevue").value, qte:num(v("qte").value), valeur:num(v("valeur").value), preuve:v("preuve").value.trim(), dateLivraison:v("dateLivraison").value, livre:v("livre").checked, typePreuve:v("typePreuve").value, lienPreuve:v("lienPreuve").value.trim(), preuveRecue:v("preuveRecue").checked, commentaire:v("commentaire").value.trim() };
+  if (upd.livre && !upd.dateLivraison) upd.dateLivraison = today();
+  const key = CPD.key; CPD = null; closeModal(); cpSet(key, l => ({ ...l, ...upd })); toast("Contrepartie enregistrée.");
+}
+/* Bilan du sponsor (PDF A4 clair par l'impression du navigateur) ; vignettes lues dans le dossier Drive du PC, jamais stockées */
+function vBilan(id) {
+  const c = get(id); if (!c || c.o !== "contrat") return `<div class="card"><div class="empty">Contrat introuvable. <a href="#/contrats">Contrats</a></div></div>`;
+  const cps = (c.contreparties || []).map((l, i) => ({ l, i, st:cpStatut(l, today()) })), liv = cps.filter(x => x.l.livre);
+  return `<div class="noprint lhead"><div class="t"><span class="lbl">Bilan du sponsor</span><h1>${esc(c.numero || rname(c))}</h1></div><a class="btn" href="#/r/${c.id}">Retour au contrat</a><button class="btn pri" data-print="1">Imprimer ou enregistrer en PDF</button></div>
+  <p class="noprint small muted">Version provisoire, en attendant le modèle de bilan du Marketing (fin janvier 2027). Dans la fenêtre d'impression, choisissez « Enregistrer au format PDF ».</p>
+  <article class="bilan" id="bilan"><header><b class="bl-logo">Partenarium</b><div><h1>Bilan des contreparties</h1><p>${esc(c.numero || "")} · ${esc(c.type || "")}</p></div></header>
+    <table class="bl-kv"><tr><th>Porteur</th><td>${esc(rname(get(c.porteur)) || "")}</td><th>Partenaire</th><td>${esc(rname(get(c.entreprise)) || "")}</td></tr><tr><th>Période</th><td>${dfr(c.debut) || "?"} au ${dfr(c.fin) || "?"}</td><th>Établi le</th><td>${dfr(today())}</td></tr><tr><th>Contreparties livrées</th><td>${liv.length} sur ${cps.length}</td><th>Valeur des contreparties livrées</th><td>${eur(liv.reduce((s, x) => s + (+x.l.valeur || 0), 0))}</td></tr></table>
+    <h2>Contreparties</h2>
+    <table class="bl-t"><thead><tr><th>Contrepartie</th><th>Prévue</th><th>Livrée le</th><th>Preuve</th><th>Statut</th></tr></thead><tbody>${cps.map(x => `<tr><td><b>${esc(x.l.type || "Contrepartie")}${x.l.qte ? " ×" + nb(x.l.qte) : ""}</b>${x.l.desc ? `<br>${esc(x.l.desc)}` : ""}</td><td>${dfr(x.l.datePrevue)}</td><td>${dfr(x.l.dateLivraison)}</td><td>${esc(x.l.typePreuve || "")}${x.l.lienPreuve ? `<br><a href="${esc(x.l.lienPreuve)}">${esc(x.l.lienPreuve)}</a>` : ""}</td><td>${esc(x.st)}</td></tr>`).join("")}</tbody></table>
+    <h2>Photos du dossier des preuves</h2><div id="blthumbs" class="bl-th"><p class="small">${PV.dir && PV.perm === "granted" ? "Lecture du dossier…" : `Vignettes indisponibles sur cet appareil${c.dossierPreuves ? ` : <a href="${esc(c.dossierPreuves)}">dossier des preuves</a>` : ""}.`}</p></div>
+    <footer>Bastien Vidal EI - Partenarium - SIREN 132 437 542 - contact@partenarium.fr</footer></article>`;
+}
+let BL_URLS = [];
+async function bilanThumbs(id) {
+  const c = get(id), box = $("#blthumbs"); if (!c || !box || !PV.dir || PV.perm !== "granted") return;
+  BL_URLS.forEach(u => URL.revokeObjectURL(u)); BL_URLS = [];
+  try {
+    const dir = await pvSub(c, false), items = [];
+    for await (const [n, h] of dir.entries()) if (h.kind === "file" && /\.(jpe?g|png|webp)$/i.test(n)) items.push([n, h]);
+    items.sort((a, b) => a[0].localeCompare(b[0]));
+    if (!items.length) { box.innerHTML = `<p class="small">Aucune photo dans le dossier.</p>`; return; }
+    const html = [];
+    for (const [n, h] of items.slice(0, 24)) { const f = await h.getFile(), u = URL.createObjectURL(new Blob([await f.arrayBuffer()], { type:f.type || "image/jpeg" })); BL_URLS.push(u);   /* copie en mémoire : le fichier de Drive reste libre (compression, suppression) */ html.push(`<figure><img src="${u}" alt=""><figcaption>${esc(n)}</figcaption></figure>`); }
+    if ($("#blthumbs")) $("#blthumbs").innerHTML = html.join("");
+  } catch (e) { if ($("#blthumbs")) $("#blthumbs").innerHTML = `<p class="small">Vignettes indisponibles (${esc(bkErrText(e))})${c.dossierPreuves ? ` : <a href="${esc(c.dossierPreuves)}">dossier des preuves</a>` : ""}.</p>`; }
+}
+/* ═════════ ENTRETIENS (lot 3, refonte 5.7) ═════════ */
+const ENT_VIEWS = [["À terminer", e => e.statut === "brouillon"], ["Terminés", e => e.statut !== "brouillon"], ["Tous", () => true]];
+function vEntretiens() {
+  const vi = Math.min(S.ui.entv || 0, ENT_VIEWS.length - 1), l0 = all("entretien"), l = l0.filter(ENT_VIEWS[vi][1]).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.updated || 0) - (a.updated || 0));
+  const dur = e => e.duree ? `${Math.round(e.duree / 60)} min` : "";
+  const nxt = e => [e.rep?.prochaine, e.rep?.prochaineDate ? dfr(e.rep.prochaineDate) : ""].filter(Boolean).join(" · ");
+  const href = e => e.statut === "brouillon" ? "#/entretien/" + e.id : "#/r/" + e.id;
+  return `<div class="lhead"><div class="t"><span class="lbl">Guide d'entretien</span><h1>Entretiens<span class="cnt">${nb(l.length)}</span></h1></div><a class="btn" href="#/rapports/entretiens">${svg("download")}<span>Rapport et CSV</span></a><button class="btn pri" data-entnew="1">${svg("plus", 2.2)}Démarrer un entretien</button></div>
+  <div class="vtabs" role="tablist" aria-label="Vues">${ENT_VIEWS.map(([lab, f], i) => `<button data-entv="${i}" aria-pressed="${i === vi}">${lab} <span class="tiny">${l0.filter(f).length}</span></button>`).join("")}</div>
+  ${l.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Date</th><th>Guide</th><th>Compte</th><th>Opportunité</th><th class="n">Durée</th><th>Statut</th><th>Prochaine action</th></tr></thead><tbody>${l.map(e => `<tr data-href="${href(e)}"><td>${dfr(e.date)}</td><td><b>${esc(e.guide || "")}</b> <span class="small muted">${esc(gTitle(e))}</span></td><td>${esc(rname(get(e.compte)) || "")}</td><td>${esc(e.opp ? rname(get(e.opp)) : "")}</td><td class="n num">${dur(e)}</td><td>${pill(e.statut === "brouillon" ? "À terminer" : "Terminé", e.statut === "brouillon" ? "var(--warn)" : "var(--st-signe)")}</td><td>${esc(nxt(e))}</td></tr>`).join("")}</tbody></table></div>
+  <div class="cards">${l.map(e => `<div class="lcard" data-href="${href(e)}"><span class="oico" style="--c:var(--indigo);width:34px;height:34px"><b>${esc(e.guide || "")}</b></span><div class="t"><b>${esc(rname(get(e.compte)) || "Entretien")}</b><span>${esc([dfr(e.date), gTitle(e), dur(e)].filter(Boolean).join(" · "))}</span></div><div class="r">${pill(e.statut === "brouillon" ? "À terminer" : "Terminé", e.statut === "brouillon" ? "var(--warn)" : "var(--st-signe)")}</div></div>`).join("")}</div>`
+  : `<div class="card"><div class="empty">${FOX}${vi === 0 ? "Aucun entretien à terminer." : "Aucun entretien pour l'instant."}<br><br><button class="btn pri" data-entnew="1">Démarrer un entretien</button></div></div>`}`;
+}
+/* « Démarrer un entretien » depuis l'écran Entretiens : choix du compte, puis du guide (dialogue existant) */
+function entPicker() {
+  const cands = all("porteur").filter(p => !["Perdu", "Terminé"].includes(p.relation)).map(r => [r, "Porteur · " + (r.relation || REL0)]).concat(all("entreprise").map(r => [r, "Entreprise" + (r.secteur ? " · " + r.secteur : "")]), all("opp").filter(isOpen).map(r => [r, "Opportunité · " + r.etape])).sort((a, b) => rname(a[0]).localeCompare(rname(b[0]), "fr"));
+  $("#modal").innerHTML = `<div class="dlg" style="max-width:560px"><header><h2>Démarrer un entretien</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db" style="padding:12px 16px">
+    <label class="lsearch" style="width:100%;margin-bottom:8px">${svg("search", 2)}<input id="entq" type="search" placeholder="Porteur, entreprise ou opportunité" autocomplete="off"></label>
+    <div id="entlist" style="max-height:50vh;overflow:auto">${cands.map(([r, sub]) => `<button class="lcard gpick" data-entpick="${r.id}" data-n="${esc(rname(r))}">${oico(r.o, 30)}<div class="t"><b>${esc(rname(r))}</b><span>${esc(sub)}</span></div></button>`).join("") || `<div class="empty">Aucun porteur ni aucune entreprise.</div>`}</div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><span class="small muted" style="align-self:center">Pas encore de fiche ?</span><button class="btn sm" data-new="porteur">Nouveau porteur</button><button class="btn sm" data-new="entreprise">Nouvelle entreprise</button></div></div></div>`;
+  $("#modal").hidden = false; setTimeout(() => $("#entq")?.focus(), 30);
+}
+
 /* ═════════ FICHE (page d'enregistrement) ═════════ */
 function vRecord(id) {
   const r = get(id);
@@ -1828,7 +2029,7 @@ function newActions(r) {
   if (o === "porteur") return eg + `<button class="btn" data-new="opp" data-pre="${pre({ porteur:r.id })}">${svg("plus", 2)}Opportunité</button><button class="btn" data-new="contact" data-pre="${pre({ compte:r.id })}">${svg("plus", 2)}Contact</button>`;
   if (o === "entreprise") return eg + `<button class="btn" data-new="opp" data-pre="${pre({ entreprise:r.id })}">${svg("plus", 2)}Opportunité</button><button class="btn" data-new="contact" data-pre="${pre({ compte:r.id })}">${svg("plus", 2)}Contact</button>`;
   if (o === "opp") return eg + `<button class="btn" data-mkcontrat="${r.id}">${svg("plus", 2)}Contrat</button>` + (r.etape === "Négociation" ? `<button class="btn pri" data-ctopp="${r.id}">${svg("download")}Générer le contrat</button>` : "");
-  if (o === "contrat") return `<button class="btn pri" data-ctgen="${r.id}">${svg("download")}Générer le document</button>`;
+  if (o === "contrat") return `<button class="btn pri" data-ctgen="${r.id}">${svg("download")}Générer le document</button>${(r.contreparties || []).length ? `<a class="btn" href="#/bilan/${r.id}">Préparer le bilan</a>` : ""}${r.dossierPreuves ? `<a class="btn" href="${esc(r.dossierPreuves)}" target="_blank" rel="noopener">Ouvrir le dossier des preuves</a>` : ""}`;
   if (o === "contact") return `<button class="btn" data-export-person="${r.id}" title="Droit d'accès RGPD">${svg("download")}Ses données</button>`;
   return "";
 }
@@ -1935,7 +2136,7 @@ function oppSide(r) {
 function contratSide(r) {
   const k = cc(r), cp = r.contreparties || [];
   return `<div class="card"><div class="ch"><h2>Contreparties (${k.livrees}/${k.nbCp} livrées)</h2></div><div class="cb">
-    ${cp.length ? `<div class="progress" style="margin-bottom:10px"><i style="width:${k.nbCp ? k.livrees / k.nbCp * 100 : 0}%;background:var(--green)"></i></div>${cp.map((l, i) => `<label class="item" style="cursor:pointer"><input type="checkbox" class="check" data-livre="${r.id}|${i}" ${l.livre ? "checked" : ""}><div class="t"><b>${esc(l.type || "Contrepartie")}${l.qte ? " ×" + nb(l.qte) : ""}</b><span>${esc(l.desc || "")}</span></div><span class="small num muted">${l.valeur ? eur(l.valeur) : ""}</span></label>`).join("")}<div class="tiny" style="margin-top:8px">Valeur totale : ${eur(k.valeur)}</div>` : `<div class="empty">Aucune contrepartie. Ajoutez-les avec « Modifier ».</div>`}</div></div>
+    ${cp.length ? `<div class="progress" style="margin-bottom:10px"><i style="width:${k.nbCp ? k.livrees / k.nbCp * 100 : 0}%;background:var(--green)"></i></div>${cp.map((l, i) => `<div class="item"><input type="checkbox" class="check" data-livre="${r.id}|${i}" ${l.livre ? "checked" : ""} title="Livrée" aria-label="Livrée"><div class="t" data-cpedit="${r.id}|${i}" style="cursor:pointer"><b>${esc(l.type || "Contrepartie")}${l.qte ? " ×" + nb(l.qte) : ""}</b><span>${esc([l.desc, l.datePrevue ? "prévue le " + dfr(l.datePrevue) : ""].filter(Boolean).join(" · "))}</span></div>${cpPill(l)}<span class="small num muted">${l.valeur ? eur(l.valeur) : ""}</span></div>`).join("")}<div class="tiny" style="margin-top:8px">Valeur totale : ${eur(k.valeur)}</div>` : `<div class="empty">Aucune contrepartie. Ajoutez-les avec « Modifier ».</div>`}</div></div>
   <div class="card"><div class="ch"><h2>Revenu et échéancier</h2></div><div class="cb">
     <div class="kv"><span>Revenu Partenarium HT</span><b>${eur(k.due)}</b></div><div class="kv"><span>Encaissé</span><b>${eur(k.encaisse)}</b></div><div class="kv"><span>Reste à encaisser</span><b style="color:${k.reste > 0 ? "var(--orange)" : "var(--green)"}">${eur(k.reste)}</b></div>
     <div class="rel" style="margin-top:8px"><table><thead><tr><th>N°</th><th>Date</th><th class="n">Sponsor</th><th class="n">Partenarium</th></tr></thead><tbody>${k.ech.map(e => `<tr><td>${e.n}</td><td>${dfr(e.date) || "à préciser"}</td><td class="n num">${eur(e.montant)}</td><td class="n num">${eur(e.com)}</td></tr>`).join("")}</tbody></table></div>
@@ -2077,7 +2278,7 @@ function buildReport(id) {
 
 /* ═════════ PLUS (téléphone) et RÉGLAGES ═════════ */
 function vPlus() {
-  return `<h1 style="margin-bottom:14px">Plus</h1><div class="card">${[["#/l/contact", "contact", "Contacts"], ["#/l/contrat", "contrat", "Contrats"], ["#/l/act", "act", "Activités"]].map(([h, o, l]) => `<div class="lcard" data-href="${h}">${oico(o, 32)}<div class="t"><b>${l}</b></div></div>`).join("")}
+  return `<h1 style="margin-bottom:14px">Plus</h1><div class="card">${[["#/l/contact", "contact", "Contacts"], ["#/contreparties", "cp", "Contreparties"], ["#/l/contrat", "contrat", "Contrats"], ["#/l/act", "act", "Activités"], ["#/entretiens", "entretien", "Entretiens"]].map(([h, o, l]) => `<div class="lcard" data-href="${h}">${OBJ[o] ? oico(o, 32) : `<span class="oico" style="--c:var(--indigo);width:32px;height:32px">${svg(o, 2)}</span>`}<div class="t"><b>${l}</b></div></div>`).join("")}
   <div class="lcard" data-href="#/rapports"><span class="oico" style="--c:var(--indigo);width:32px;height:32px">${svg("rapport", 2)}</span><div class="t"><b>Rapports</b></div></div>
   <div class="lcard" data-href="#/reglages"><span class="oico" style="--c:var(--gray);width:32px;height:32px">${svg("more", 2)}</span><div class="t"><b>Réglages</b></div></div></div>`;
 }
@@ -2185,7 +2386,7 @@ function inputHtml(f, v) {
     case "ref": return `<select ${n}>${refOptions(f, v)}</select>`;
     case "image": return `<div style="display:flex;gap:10px;align-items:center"><img id="pv-${f.k}" src="${esc(v || "")}" alt="" style="width:56px;height:56px;border-radius:10px;object-fit:contain;background:var(--logo-bg)" ${v ? "" : "hidden"}><label class="btn sm filebtn" tabindex="0" role="button">${v ? "Changer" : "Choisir une image"}<input type="file" accept="image/*" class="vh-file" data-img="${f.k}" tabindex="-1"></label>${v ? `<button type="button" class="btn sm danger" data-noimg="${f.k}">Retirer</button>` : ""}</div>`;
     case "lines": {
-      const rows = Array.isArray(v) ? v : [], cs = (f.cols || LINE_COLS).filter(c => !(f.noLivre && c.k === "livre"));
+      const rows = Array.isArray(v) ? v : [], cs = (f.cols || LINE_COLS).filter(c => !(f.noLivre && ["livre", "datePrevue"].includes(c.k)));
       return `<table class="lines"><thead><tr>${cs.map(c => `<th>${c.l}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map((l, i) => `<tr>${cs.map(c => `<td style="${c.k === "desc" ? "width:40%" : c.k === "qte" ? "width:64px" : c.k === "valeur" ? "width:110px" : c.k === "livre" ? "width:52px;text-align:center" : ""}">${c.t === "select" ? `<select name="L|${f.k}|${i}|${c.k}"><option value=""></option>${c.o.map(x => `<option${l[c.k] === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>` : c.t === "bool" ? `<input type="checkbox" name="L|${f.k}|${i}|${c.k}" ${l[c.k] ? "checked" : ""}>` : c.t === "date" ? `<input type="date" name="L|${f.k}|${i}|${c.k}" value="${esc(l[c.k] ?? "")}">` : `<input name="L|${f.k}|${i}|${c.k}" ${!["text", "date"].includes(c.t) ? 'inputmode="decimal"' : ""} value="${esc(l[c.k] ?? "")}">`}</td>`).join("")}<td><button type="button" class="iconbtn" data-rmline="${f.k}|${i}" title="Retirer">${svg("trash")}</button></td></tr>`).join("")}</tbody></table>
         <button type="button" class="btn sm" data-addline="${f.k}" style="margin-top:6px">${svg("plus", 2)}${f.addl || "Ajouter une contrepartie"}</button>`;
     }
@@ -2209,7 +2410,8 @@ function collectForm() {
     if (f.t === "multi") { r[f.k] = [...form.querySelectorAll(`input[name="${f.k}"]:checked`)].map(x => x.value); return; }
     if (f.t === "lines") {
       const rows = []; form.querySelectorAll(`[name^="L|${f.k}|"]`).forEach(el => { const [, , i, c] = el.name.split("|"); rows[i] = rows[i] || {}; const col = (f.cols || LINE_COLS).find(x => x.k === c); rows[i][c] = el.type === "checkbox" ? el.checked : ["text", "select", "date"].includes(col.t) ? el.value : num(el.value); });
-      r[f.k] = rows.filter(Boolean); return;
+      const prev = Array.isArray(r[f.k]) ? r[f.k] : [];                 // garde les champs non affichés (preuve, dates de livraison…)
+      r[f.k] = rows.map((x, i) => x && { ...(prev[i] || {}), ...x }).filter(Boolean); return;
     }
     const el = form.elements[f.k]; if (!el) return;
     if (f.t === "bool") r[f.k] = el.checked;
@@ -2996,7 +3198,7 @@ document.addEventListener("click", e => {
   const sg = t.closest("[data-setgo]"); if (sg) { e.preventDefault(); const k = sg.dataset.setgo; history.replaceState(null, "", "#/reglages?s=" + k); lastRoute = location.hash; document.getElementById("set-" + k)?.scrollIntoView({ block:"start" }); document.querySelectorAll("[data-setgo]").forEach(x => x.setAttribute("aria-current", x === sg)); return; }
   if (t.closest("#minibtn")) { lsSet(CONFIG.key + ":mini", !lsGet(CONFIG.key + ":mini")); renderNav(); return; }
   if (t.closest("[data-close]") || t.id === "modal") { closeModal(); return; }
-  const el = t.closest("button, [data-href], a, label, input"); if (!el) return;
+  const el = t.closest("button, [data-href], [data-cpedit], a, label, input"); if (!el) return;
   const d = el.dataset;
   if (d.newpick) { closeModal(); openForm(d.newpick); return; }
   /* guide d'entretien */
@@ -3071,6 +3273,17 @@ document.addEventListener("click", e => {
   if (d.rmline && FORM) { collectForm(); const [k, i] = d.rmline.split("|"); FORM.r[k].splice(+i, 1); const sc = $("#modal").scrollTop; renderForm(false); $("#modal").scrollTop = sc; return; }
   if (d.noimg && FORM) { collectForm(); FORM.r[d.noimg] = null; const sc = $("#modal").scrollTop; renderForm(false); $("#modal").scrollTop = sc; return; }
   if (d.themeSet) { lsSet(CONFIG.key + ":theme", d.themeSet); applyTheme(); render(); return; }
+  if (d.pvdir) { pvChooseDir(); return; }
+  if (d.pvgrant) { pvGrant(); return; }
+  if (d.pvpass) { pvPass(true); return; }
+  if (d.cpedit) { const [cid, i] = d.cpedit.split("|"); cpDialog(cid, i); return; }
+  if (d.cplivrer) { cpSet(d.cplivrer, l => ({ ...l, livre:true, dateLivraison:l.dateLivraison || today() })); toast("Contrepartie marquée livrée."); return; }
+  if (d.cpsave) { cpSave(); return; }
+  if (d.cpv !== undefined && t.closest(".vtabs")) { S.ui.cpv = +d.cpv; render(); return; }
+  if (d.entv !== undefined && t.closest(".vtabs")) { S.ui.entv = +d.entv; render(); return; }
+  if (d.entnew) { entPicker(); return; }
+  if (d.entpick) { const id = d.entpick; closeModal(); openGuidePicker(id); return; }
+  if (d.print) { window.print(); return; }
   if (d.resetInact) { S.cfg.inact = { opp:{}, porteur:{} }; save("cfg"); render(); toast("Délais d'inactivité par défaut rétablis."); return; }
   if (d.l1sent) { lsSet(CONFIG.key + ":l1:" + d.l1sent, true); render(); toast("Registre du mois noté comme envoyé."); return; }
   if (d.resetProba) { S.cfg.proba = { opp:{}, porteur:{} }; applyProba(); save("cfg"); render(); toast("Probabilités par défaut rétablies."); return; }
@@ -3098,7 +3311,11 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   const t = e.target, d = t.dataset;
   if (d.done) { const a = get(d.done); if (a) { putItem(a.id, { ...a, statut:t.checked ? "Fait" : "À faire" }); toast(t.checked ? "Tâche terminée." : "Tâche rouverte."); setTimeout(render, 250); } return; }
-  if (d.livre) { const [id, i] = d.livre.split("|"), c = get(id); if (c) { const cp = (c.contreparties || []).map((l, j) => j === +i ? { ...l, livre:t.checked } : l); putItem(id, { ...c, contreparties:cp }); render(); } return; }
+  if (d.livre) { cpSet(d.livre, l => ({ ...l, livre:t.checked, dateLivraison:t.checked ? (l.dateLivraison || today()) : l.dateLivraison })); return; }
+  if (d.cprecue) { cpSet(d.cprecue, l => ({ ...l, preuveRecue:t.checked })); return; }
+  if (d.cpgroup) { S.ui.cpg = t.value; render(); return; }
+  if (d.pvfiles) { const [cid, i] = d.pvfiles.split("|"); const fs = [...(t.files || [])]; t.value = ""; if (fs.length) pvAdd(cid, i, fs); return; }
+  if (t.id === "cp-typePreuve" && t.value === "Photo du support" && !lsGet(CONFIG.key + ":pvmsg")) { lsSet(CONFIG.key + ":pvmsg", true); const m = $("#cpmsg"); if (m) { m.hidden = false; } return; }
   if (d.colpick) { const [o, k] = d.colpick.split("|"), pr = colPrefs(); pr[o] = [...t.closest(".colsdd").querySelectorAll("[data-colpick]")].filter(x => x.checked).map(x => x.dataset.colpick.split("|")[1]); lsSet(CONFIG.key + ":cols", pr); render(); setTimeout(() => { const b = document.querySelector("[data-colsdd]"); if (b) b.nextElementSibling.hidden = false; }, 0); return; }
   if (d.limport && t.files && t.files[0]) { importCsv(t.files[0], d.limport); t.value = ""; return; }
   if (d.repyear) { S.ui.repYear = t.value; render(); return; }
@@ -3121,6 +3338,7 @@ document.addEventListener("change", e => {
   }
 });
 document.addEventListener("input", e => {
+  if (e.target.id === "entq") { const q = norm(e.target.value); document.querySelectorAll("#entlist [data-entpick]").forEach(b => { b.hidden = !!q && !norm(b.dataset.n || "").includes(q); }); return; }
   const t = e.target, d = t.dataset;
   if (d.lq) { S.ui.q[d.lq] = t.value; const pos = t.selectionStart; render(); const n = $(`[data-lq="${d.lq}"]`); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } return; }
   if (t.id === "sq") { searchRun(t.value); return; }
@@ -3192,7 +3410,7 @@ function newMenu() {
   $("#modal").innerHTML = `<div class="dlg" style="max-width:460px"><header><h2>Créer</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db" style="padding:8px">${Object.keys(OBJ).filter(o => !OBJ[o].hidden).map(o => `<button class="newit" data-newpick="${o}">${svg(OBJ[o].ic)}<b>${OBJ[o].l}</b></button>`).join("")}</div></div>`;
   $("#modal").hidden = false;
 }
-function afterRender() { if (ENT && route().p[0] === "entretien" && !route().p[2]) entChronoDom(); }
+function afterRender() { if (ENT && route().p[0] === "entretien" && !route().p[2]) entChronoDom(); if (route().p[0] === "bilan") bilanThumbs(route().p[1]); else if (BL_URLS.length) { BL_URLS.forEach(u => URL.revokeObjectURL(u)); BL_URLS = []; } }
 
 /* ═════════ thème ═════════ */
 function applyTheme() {
@@ -3309,6 +3527,126 @@ async function ctToDrive(name, u8, year) {   // copie dans « Partenarium Contra
     await w.write(u8); await w.close(); return `${CT.dirName}/${year}/${name}`;
   } catch { return ""; }
 }
+/* ═════════ PREUVES DES CONTREPARTIES (lot 3, v2.2.0) ═════════
+   Option B (30/11/2026) : les photos vivent dans Google Drive seulement, « Partenarium Preuves/<année>/<n° du contrat>/ ».
+   Le CRM ne garde aucune image (ni dans ses données, ni dans IndexedDB, ni dans la synchronisation) : seulement des champs et des liens. */
+const PV = { dir:null, dirName:"", perm:"none", err:"", busy:false, last:lsGet(CONFIG.key + ":pvlast") || null };
+async function pvInit() {
+  if (!BK.can) return;
+  try { const h = await store.get("pvdir"); if (h && h.queryPermission) { PV.dir = h; PV.dirName = h.name; PV.perm = await h.queryPermission({ mode:"readwrite" }); } } catch {}
+}
+async function pvChooseDir() {
+  try { const h = await window.showDirectoryPicker({ id:"partcrm-preuves", mode:"readwrite", startIn:"documents" }); PV.dir = h; PV.dirName = h.name; PV.perm = "granted"; PV.err = ""; await store.set("pvdir", h); toast(`Dossier des preuves : « ${h.name} ».`); setTimeout(() => pvPass(false), 300); }
+  catch (e) { if (e.name !== "AbortError") toast("Ce dossier n'est pas accessible : choisissez-en un autre."); }
+  render();
+}
+async function pvGrant() {        // autorisation à redonner (clic de l'utilisateur obligatoire)
+  if (!PV.dir) return false;
+  try { PV.perm = await PV.dir.requestPermission({ mode:"readwrite" }); } catch { PV.perm = "denied"; }
+  if (PV.perm === "granted") { PV.err = ""; setTimeout(() => pvPass(false), 200); }
+  render(); return PV.perm === "granted";
+}
+/* Bandeau « Attention » : dossier introuvable ou accès à redonner ; jamais d'échec silencieux */
+function pvAlert(where) {
+  if (!BK.can || !PV.dir) return "";
+  if (PV.perm !== "granted") return `<div class="alert warn" id="pvalert" style="margin-top:14px"><div style="flex:1"><b>Dossier des preuves : accès à redonner.</b> Le navigateur demande à nouveau l'autorisation d'écrire dans « ${esc(PV.dirName)} ». Les photos importées depuis le téléphone ne sont pas compressées en attendant.</div><button class="btn sm pri" data-pvgrant="1">Autoriser</button></div>`;
+  if (PV.err) return `<div class="alert warn" id="pvalert" style="margin-top:14px"><div style="flex:1"><b>Dossier des preuves introuvable.</b> ${esc(PV.err)}. Les preuves ne sont ni rangées ni compressées. Si le dossier a été renommé ou déplacé dans Google Drive, choisissez-le de nouveau.</div><button class="btn sm pri" data-pvdir="1">Choisir le dossier</button></div>`;
+  return "";
+}
+async function pvSub(c, create) {   // « <année>/<n° du contrat> »
+  const y = await PV.dir.getDirectoryHandle(pvYear(c.numero, (c.signature || c.debut || today()).slice(0, 4)), { create });
+  return y.getDirectoryHandle(pvNum(c.numero || rname(c)), { create });
+}
+/* Compresse une image : 1600 px au plus, JPEG 75 %, orientation appliquée, métadonnées (GPS compris) effacées */
+async function pvCompress(file) {
+  const u8 = new Uint8Array(await file.arrayBuffer()), ex = exifInfo(u8);
+  const bmp = await createImageBitmap(file, { imageOrientation:"from-image" });
+  const { w, h } = pvDims(bmp.width, bmp.height), cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"); cx.imageSmoothingQuality = "high"; cx.drawImage(bmp, 0, 0, w, h); const src = { w:bmp.width, h:bmp.height }; bmp.close && bmp.close();
+  const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", PV_Q));
+  const date = ex.date || ymd(new Date(file.lastModified || Date.now()));
+  return { blob, date, dateFichier:!ex.date, src, w, h };
+}
+async function pvWrite(dir, name, data) { const fh = await dir.getFileHandle(name, { create:true }), w = await fh.createWritable(); await w.write(data); await w.close(); }
+async function pvNames(dir) { const s = new Set(); for await (const [n, hd] of dir.entries()) if (hd.kind === "file") s.add(n); return s; }
+/* Passage de compression (chemin 3) : à l'ouverture du CRM sur le PC et par le bouton « Compresser les preuves ».
+   Seules les images qui ne suivent pas la règle de nom ou dépassent 400 Ko sont ouvertes ; une image conforme n'est jamais touchée. */
+async function pvPass(manual) {
+  if (!BK.can || !PV.dir || PV.busy) { if (manual && !PV.dir) toast("Choisissez d'abord le dossier « Partenarium Preuves » (Réglages › Contrats)."); return null; }
+  if (PV.perm !== "granted") { if (manual && !(await pvGrant())) return null; if (!manual) { render(); return null; } }
+  PV.busy = true; const rep = { at:Date.now(), n:0, avant:0, apres:0, dateFichier:[], heic:[], erreurs:[] };
+  if (manual) toast("Compression des preuves en cours…");
+  try {
+    const walk = async (dir, path, depth) => {
+      const names = await pvNames(dir);
+      for await (const [name, hd] of dir.entries()) {
+        if (hd.kind === "directory") { if (depth < 3) await walk(hd, path.concat(name), depth + 1); continue; }
+        try {
+          const f = await hd.getFile(), head = new Uint8Array(await f.slice(0, 16).arrayBuffer()), kind = pvKind(name, f.type, head);
+          if (kind === "pdf" || kind === "autre") continue;
+          if (kind === "heic") { rep.heic.push(path.concat(name).join("/")); continue; }
+          const ok = PV_RE.test(name);
+          if (ok && f.size <= PV_KO) continue;                          // conforme : jamais ouvert
+          const z = await pvCompress(f);
+          if (ok && Math.max(z.src.w, z.src.h) <= PV_MAX && kind === "jpeg") continue;   // déjà réduite : on ne recompresse pas
+          const numero = path.length >= 2 ? path[path.length - 1] : "sans-numero";
+          let target = name;
+          if (!ok) { const base = name.replace(/\.[^.]+$/, ""), cp = /^(img|dsc|pxl|photo|image|whatsapp|screenshot|capture)[-_ ]?/i.test(base) ? "photo" : base; target = pvNextName(names, z.date, numero, cp); names.add(target); }
+          await pvWrite(dir, target, z.blob);
+          if (target !== name) await dir.removeEntry(name);              // l'original part dans la corbeille de Google Drive (30 jours)
+          rep.n++; rep.avant += f.size; rep.apres += z.blob.size;
+          if (z.dateFichier) rep.dateFichier.push(path.concat(target).join("/"));
+        } catch (e) { rep.erreurs.push(`${path.concat(name).join("/")} : ${bkErrText(e)}`); }
+      }
+    };
+    await walk(PV.dir, [], 0);
+    PV.err = "";
+  } catch (e) { PV.err = bkErrText(e); rep.erreurs.push("Dossier : " + PV.err); }
+  PV.busy = false; PV.last = rep; lsSet(CONFIG.key + ":pvlast", rep);
+  if (rep.n || manual) toast(pvBilanTxt(rep));
+  if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); else renderNav();
+  return rep;
+}
+const mo = b => (b / 1048576).toLocaleString("fr-FR", { maximumFractionDigits:1 }) + " Mo";
+function pvBilanTxt(r) {
+  if (!r) return "";
+  const parts = [r.n ? `${r.n} photo${r.n > 1 ? "s" : ""} compressée${r.n > 1 ? "s" : ""}, ${mo(Math.max(0, r.avant - r.apres))} libérés` : "Aucune photo à compresser"];
+  if (r.dateFichier.length) parts.push(`${r.dateFichier.length} nommée${r.dateFichier.length > 1 ? "s" : ""} d'après la date du fichier`);
+  if (r.heic.length) parts.push(`${r.heic.length} au format HEIC à convertir en JPEG`);
+  if (r.erreurs.length) parts.push(`${r.erreurs.length} erreur${r.erreurs.length > 1 ? "s" : ""}`);
+  return parts.join(" · ") + ".";
+}
+function pvReport() {
+  const r = PV.last; if (!r) return `<p class="tiny">Aucun passage de compression pour l'instant.</p>`;
+  const list = (t, l) => l.length ? `<details style="margin-top:6px"><summary class="small">${t} (${l.length})</summary><ul class="small">${l.slice(0, 30).map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+  return `<div class="kv"><span>Dernier passage</span><b>${new Date(r.at).toLocaleString("fr-FR")}</b></div><p class="small" style="margin:6px 0 0">${esc(pvBilanTxt(r))}</p>
+    ${list("Photos nommées d'après la date du fichier (pas de date de prise de vue)", r.dateFichier)}${list("Format HEIC non lisible : à convertir en JPEG", r.heic)}${list("Erreurs", r.erreurs)}`;
+}
+/* Chemin 1 : « Ajouter des preuves » sur le PC, depuis une contrepartie */
+async function pvAdd(cid, i, files) {
+  const c = get(cid), l = c && (c.contreparties || [])[+i]; if (!l) return;
+  if (!PV.dir) { toast("Choisissez d'abord le dossier « Partenarium Preuves » (Réglages › Contrats)."); return; }
+  if (PV.perm !== "granted" && !(await pvGrant())) return;
+  const out = { ok:0, heic:0, autre:0, err:"" , img:0, pdf:0 };
+  try {
+    const dir = await pvSub(c, true), names = await pvNames(dir), cp = [l.type, l.desc].filter(Boolean).join(" ") || "contrepartie";
+    for (const f of files) {
+      const head = new Uint8Array(await f.slice(0, 16).arrayBuffer()), kind = pvKind(f.name, f.type, head);
+      if (kind === "heic") { out.heic++; continue; }
+      if (kind === "autre") { out.autre++; continue; }
+      if (kind === "pdf") { const nm = pvNextName(names, ymd(new Date(f.lastModified || Date.now())), c.numero, cp, "pdf"); names.add(nm); await pvWrite(dir, nm, f); out.ok++; out.pdf++; continue; }
+      const z = await pvCompress(f), nm = pvNextName(names, z.date, c.numero, cp); names.add(nm); await pvWrite(dir, nm, z.blob); out.ok++; out.img++;
+    }
+    PV.err = "";
+  } catch (e) { out.err = bkErrText(e); PV.err = out.err; }
+  if (out.ok) {
+    const cur = get(cid), cps = (cur.contreparties || []).map((x, j) => j === +i ? { ...x, preuveRecue:true, typePreuve:x.typePreuve || (out.img ? "Photo du support" : "Document PDF") } : x);
+    putItem(cid, { ...cur, contreparties:cps });
+  }
+  toast([out.ok ? `${out.ok} preuve${out.ok > 1 ? "s" : ""} rangée${out.ok > 1 ? "s" : ""} dans « ${PV.dirName}/${pvYear(c.numero, today().slice(0, 4))}/${pvNum(c.numero)} »` : "", out.heic ? `${out.heic} photo${out.heic > 1 ? "s" : ""} HEIC refusée${out.heic > 1 ? "s" : ""} : à convertir en JPEG` : "", out.autre ? `${out.autre} fichier${out.autre > 1 ? "s" : ""} ignoré${out.autre > 1 ? "s" : ""} (ni image ni PDF)` : "", out.err ? "Échec : " + out.err : ""].filter(Boolean).join(" · ") || "Rien à ajouter.");
+  render(); if (CPD) cpDialog(cid, i);
+}
+const pvPhone = () => !BK.can || matchMedia("(max-width:1023px)").matches;
 const AGENCE_F = [["adresse", "Adresse professionnelle", "À changer le jour du déménagement (en même temps que le RNE)."], ["assureur", "Assureur RC Pro", "Après la signature de la RC Pro."], ["police", "N° de contrat RC Pro", ""], ["territoire", "Territoire couvert par la RC Pro", ""], ["iban", "IBAN du compte pro", ""], ["tva", "Mention de TVA", "Mention exacte de la plateforme de facturation."], ["mediateur", "Médiateur de la consommation (nom et site)", "Obligatoire avant le premier client consommateur."], ["cgv", "Version des conditions générales", "Date, ex. 01/01/2027."], ["soustraitants", "Sous-traitants ultérieurs (contrat 10)", ""]];
 function contratsCard() {
   const r = CT.rec, ptr = S.items[CTID];
@@ -3318,6 +3656,7 @@ function contratsCard() {
       : `<p class="small" style="margin-top:0">Les modèles de contrats ne sont pas dans le code public de l'application. Importez une fois l'archive privée <b>partenarium-contrats-v2026-11.zip</b> (dossier « 3_Pour_le_CRM » du kit juridique, rangé dans Google Drive).</p>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ${r ? "" : "pri"} filebtn" tabindex="0" role="button">${r ? "Réimporter" : "Importer les modèles"}<input type="file" id="ctimp" accept=".zip,application/zip" hidden></label>
       ${r ? `<button class="btn" data-ctexp="1">${svg("download")}Exporter l'archive</button><button class="btn pri" data-ctcgv="1">Générer les conditions générales (01)</button>` : ""}${CT.prec ? `<button class="btn" data-ctprev="1">Revenir à la version précédente (${esc(CT.prec.version)})</button>` : ""}</div>
+    ${BK.can ? `<div class="kv" style="margin-top:12px"><span>Dossier des preuves</span><b>${PV.dir ? esc(PV.dirName) + " / année / n° du contrat" : "dossier non choisi"}</b></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" data-pvdir="1">${PV.dir ? "Changer de dossier" : "Choisir le dossier « Partenarium Preuves »"}</button>${PV.dir ? `<button class="btn sm" data-pvpass="1">Compresser les preuves</button>` : ""}</div>${pvAlert("reglages")}<div id="pvreport" style="margin-top:8px">${PV.dir ? pvReport() : `<p class="tiny">Créez d'abord le dossier « Partenarium Preuves » dans Google Drive, à l'intérieur du dossier synchronisé sur ce PC, puis choisissez-le ici. Ne le renommez ni ne le déplacez ensuite.</p>`}</div>` : ""}
     ${BK.can ? `<div class="kv" style="margin-top:12px"><span>Copie des contrats générés</span><b>${CT.dir ? esc(CT.dirName) + " / année" : "dossier non choisi"}</b></div><button class="btn sm" data-ctdir="1" style="margin-top:6px">${CT.dir ? "Changer de dossier" : "Choisir le dossier « Partenarium Contrats »"}</button>` : `<p class="tiny">Sur ce téléphone, le contrat généré est seulement téléchargé ; la copie dans Google Drive se fait depuis le PC (Edge).</p>`}
     <p class="tiny">Le contrat se génère depuis sa fiche (bouton « Générer le document »), ou depuis une opportunité au stade « Négociation ». Le fichier Word est téléchargé, copié dans le dossier choisi, puis relu avant signature. Les notes d'usage sont retirées ; leurs consignes s'affichent après la génération.</p></div></div>`;
 }
@@ -3650,7 +3989,7 @@ function loadDemo() {
   mk("o5", { o:"opp", porteur:id.p2, entreprise:id.e3, type:"Parrainage", etape:"Contactée", proba:0.1, montant:5000, relance:addDays(t, 6) });
   mk("o6", { o:"opp", porteur:id.p3, entreprise:id.e1, type:"Mécénat", etape:"Négociation", etapeLe:addDays(t, -12), proba:0.7, montant:15000, forfait:1200, cloture:addDays(t, 45) });
   mk("o7", { o:"opp", porteur:id.p1, entreprise:id.e4, type:"Parrainage", etape:"Perdu", proba:0, montant:4000, raisonPerte:"Pas d'intérêt" });
-  mk("k1", { o:"contrat", numero:"EXEMPLE-PAR-001", type:"Tripartite (délégation de paiement)", statut:"Actif", porteur:id.p1, entreprise:id.e1, opp:id.o1, signature:addDays(t, -18), debut:addDays(t, -15), fin:addMonths(t, 7), montant:12000, echeances:2, encaisse:1150, contreparties:[{ type:"Logo sur tenue", desc:"Maillot domicile", qte:1, valeur:6000, livre:true }, { type:"Hospitalité / VIP", desc:"Loge", qte:4, valeur:400, livre:false }, { type:"Réseaux sociaux", desc:"Post de présentation", qte:3, valeur:300, livre:false }] });
+  mk("k1", { o:"contrat", numero:"EXEMPLE-PAR-001", type:"Tripartite (délégation de paiement)", statut:"Actif", porteur:id.p1, entreprise:id.e1, opp:id.o1, signature:addDays(t, -18), debut:addDays(t, -15), fin:addMonths(t, 7), montant:12000, echeances:2, encaisse:1150, contreparties:[{ type:"Logo sur tenue", desc:"Maillot domicile", qte:1, valeur:6000, livre:true, datePrevue:addDays(t, -14), dateLivraison:addDays(t, -12), typePreuve:"Photo du support", preuveRecue:true }, { type:"Hospitalité / VIP", desc:"Loge", qte:4, valeur:400, livre:false, datePrevue:addDays(t, 4), typePreuve:"Attestation du porteur" }, { type:"Réseaux sociaux", desc:"Post de présentation", qte:3, valeur:300, livre:false, datePrevue:addDays(t, -2), typePreuve:"Publication en ligne" }] });
   mk("k2", { o:"contrat", numero:"EXEMPLE-MAN-001", type:"Mandat porteur", statut:"Actif", porteur:id.p1, signature:addMonths(t, -2), debut:addMonths(t, -2), fin:addMonths(t, 10), montant:3000, echeances:12, encaisse:500 });
   mk("a1", { o:"act", type:"Tâche", sujet:"Envoyer le contrat tripartite à l'Hôtel Les Cimes", date:addDays(t, 1), statut:"À faire", priorite:"Haute", lie:id.o2 });
   mk("a2", { o:"act", type:"Appel", sujet:"Appel découverte avec le gérant", date:addDays(t, -6), statut:"Fait", lie:id.o2, description:"Intéressé par la loge et une part en mécénat." });
@@ -3716,7 +4055,8 @@ async function boot() {
   if (migrateAll(S.items)) { save("items"); SYNC.dirty = true; }
   const dr = lsGet(CONFIG.key + ":entdraft");                       // brouillon d'entretien non encore enregistré (fermeture brutale)
   if (dr && dr.id && S.items[dr.id] && (dr._saved || 0) > (S.items[dr.id].updated || 0)) { const { _saved, ...x } = dr; S.items[dr.id] = { ...x, updated:Date.now() }; save("items"); SYNC.dirty = true; }
-  await bkInit(); await ctInit();
+  await bkInit(); await ctInit(); await pvInit();
+  if (PV.dir && PV.perm === "granted") setTimeout(() => pvPass(false), 2500);      // passage de compression à chaque ouverture sur le PC
   applyTheme(); render(); syncNow();
   if ("serviceWorker" in navigator) {
     try {
