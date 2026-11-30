@@ -1015,7 +1015,7 @@ if (typeof module !== "undefined") module.exports = { TAX, GRID, mecenat, isTax,
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.0.1", // à garder identique à VERSION dans sw.js (partcrm-2.0.1)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.0.2", // à garder identique à VERSION dans sw.js (partcrm-2.0.2)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1443,6 +1443,7 @@ function navCount(o) {
 }
 function saveState() {
   const ago = BK.last ? Math.floor((Date.now() - BK.last) / 86400000) : null;
+  if (BK.dir && BK.perm === "granted" && BK.err) return { t:"Sauvegarde en échec", warn:true };
   if (BK.dir && BK.perm === "granted" && !BK.err && Object.keys(S.items).length && lsGet(CONFIG.key + ":offline") !== today().slice(0, 7)) return { t:"Copie hors ligne à faire", warn:true };
   if (BK.dir && BK.perm === "granted" && !BK.err) return { t:"Sauvegardé" + (BK.last ? " à " + new Date(BK.last).toLocaleTimeString("fr-FR", { hour:"2-digit", minute:"2-digit" }) : ""), warn:false };
   if (BK.dir && BK.perm !== "granted") return { t:"Sauvegarde à reprendre", warn:true };
@@ -1509,7 +1510,8 @@ function vHome() {
   const rec = (lsGet(CONFIG.key + ":recent") || []).map(get).filter(Boolean).slice(0, 6), fv = favs().map(get).filter(Boolean);
   const day = new Date().getDate();
   const offAt = Math.max(BK.last, !BK.can && GH.token ? SYNC.last : 0);
-  const bkAlert = !Object.keys(S.items).length ? "" : BK.dir && BK.perm !== "granted" ? `<div class="alert warn" style="margin-top:14px"><div style="flex:1"><b>Sauvegarde automatique en pause.</b> Le navigateur demande à nouveau l'autorisation d'écrire dans le dossier « ${esc(BK.dirName)} ».</div><button class="btn sm pri" data-bkresume="1">Reprendre</button></div>`
+  const bkAlert = !Object.keys(S.items).length ? "" : BK.dir && BK.perm === "granted" && BK.err ? `<div class="alert danger" style="margin-top:14px"><div style="flex:1"><b>Sauvegarde automatique en échec.</b> Rien n'est écrit dans « ${esc(BK.dirName)} » depuis ${BK.last ? "le " + new Date(BK.last).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "le début"} : ${esc(BK.err)}.</div><a class="btn sm" href="#/reglages?s=sauvegarde">Que faire</a><button class="btn sm pri" data-bkchoose="1">Changer de dossier</button></div>`
+    : BK.dir && BK.perm !== "granted" ? `<div class="alert warn" style="margin-top:14px"><div style="flex:1"><b>Sauvegarde automatique en pause.</b> Le navigateur demande à nouveau l'autorisation d'écrire dans le dossier « ${esc(BK.dirName)} ».</div><button class="btn sm pri" data-bkresume="1">Reprendre</button></div>`
     : !BK.dir && Date.now() - offAt > 7 * 86400000 ? `<div class="alert warn" style="margin-top:14px"><div style="flex:1"><b>${offAt ? `Aucune copie hors de cet appareil depuis ${Math.floor((Date.now() - offAt) / 86400000)} jours.` : "Aucune sauvegarde pour l'instant."}</b> ${BK.can ? "Vos données ne sont que dans ce navigateur. Activez la sauvegarde automatique dans Google Drive." : GH.token ? "La synchronisation ne fonctionne plus : vérifiez le jeton dans Réglages, ou exportez une sauvegarde." : "Vos données ne sont que sur cet appareil. Ajoutez le jeton GitHub dans Réglages : elles seront copiées vers le PC, qui les sauvegarde dans Google Drive."}</div>${BK.can ? `<a class="btn sm pri" href="#/reglages">Activer</a>` : `<a class="btn sm" href="#/reglages">Réglages</a><button class="btn sm pri" id="exp">Sauvegarder</button>`}</div>` : "";
   const h = new Date().getHours();
   return `<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h1>${h < 18 ? "Bonjour" : "Bonsoir"} Bastien</h1><span class="muted">${new Date().toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long", year:"numeric" })}</span></div>
@@ -1986,9 +1988,11 @@ function vSettings() {
   <section class="setsec" id="set-sauvegarde"><h2 class="sth">Sauvegarde et synchronisation</h2>
   <div class="card" id="bkcard"><div class="ch"><h2>Sauvegarde dans Google Drive</h2></div><div class="cb">
     ${BK.can ? `<div class="kv"><span>Dossier de sauvegarde</span><b>${BK.dir ? esc(BK.dirName) : "non choisi"}</b></div>
-    <div class="kv"><span>État</span><b style="color:${!BK.dir ? "var(--tx3)" : BK.err ? "var(--red)" : BK.perm === "granted" ? "var(--green)" : "var(--orange)"}">${!BK.dir ? "inactive" : BK.err ? esc(BK.err) : BK.perm === "granted" ? "active" : "en pause (autorisation à redonner)"}</b></div>
+    <div class="kv"><span>État</span><b style="color:${!BK.dir ? "var(--tx3)" : BK.err ? "var(--red)" : BK.perm === "granted" ? "var(--green)" : "var(--orange)"};text-align:right">${!BK.dir ? "inactive" : BK.err ? "en échec : " + esc(BK.err) : BK.perm === "granted" ? "active" : "en pause (autorisation à redonner)"}</b></div>
+    ${BK.dir && BK.err ? `<div class="alert danger" id="bkerr" style="margin-top:10px"><div style="flex:1"><b>Rien n'est écrit dans Google Drive depuis ${BK.last ? "le " + new Date(BK.last).toLocaleString("fr-FR") : "le début"}.</b> 1) Vérifiez que Google Drive pour ordinateur est lancé et connecté (icône près de l'horloge) et que le dossier existe toujours dans Google Drive. 2) Cliquez sur « Changer de dossier » et choisissez à nouveau ce dossier. 3) En attendant, « Exporter une sauvegarde ». Le CRM réessaie seul toutes les 5 minutes.</div></div>` : ""}
+    ${BK.dir && !BK.err && BK.warn ? `<div class="alert warn" style="margin-top:10px"><div style="flex:1"><b>Sauvegarde faite, sauf :</b> ${esc(BK.warn)}.</div></div>` : ""}
     <div class="kv"><span>Dernière sauvegarde</span><b>${BK.last ? new Date(BK.last).toLocaleString("fr-FR") : "jamais"}</b></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" data-bkchoose="1">${BK.dir ? "Changer de dossier" : "Choisir le dossier"}</button>${BK.dir && BK.perm !== "granted" ? `<button class="btn pri" data-bkresume="1">Reprendre</button>` : ""}${BK.dir && BK.perm === "granted" ? `<button class="btn" data-bknow="1">Sauvegarder maintenant</button>` : ""}${BK.dir ? `<button class="btn danger" data-bkstop="1">Arrêter</button>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" data-bkchoose="1">${BK.dir ? "Changer de dossier" : "Choisir le dossier"}</button>${BK.dir && BK.perm !== "granted" ? `<button class="btn pri" data-bkresume="1">Reprendre</button>` : ""}${BK.dir && BK.perm === "granted" ? `<button class="btn" data-bknow="1">${BK.err ? "Réessayer" : "Sauvegarder maintenant"}</button>` : ""}${BK.dir ? `<button class="btn danger" data-bkstop="1">Arrêter</button>` : ""}</div>
     <p class="tiny">Installez Google Drive pour ordinateur avec votre compte Partenarium, puis choisissez un dossier dans Google Drive (ex. <b>G:\\Mon Drive\\Partenarium\\Sauvegardes CRM</b>). Le CRM y écrit tout seul, quelques secondes après chaque modification : <b>partenarium-crm-derniere.json</b>, une copie par jour (gardée 90 jours) et une copie par mois (les 12 derniers mois). Chaque mois, copiez la copie du mois sur une clé USB débranchée ensuite (copie hors ligne, règle 3-2-1). Drive conserve en plus l'historique des versions de chaque fichier.</p>`
     : `<p class="small muted" style="margin-top:0">Ce navigateur ne permet pas la sauvegarde automatique dans un dossier (seuls Chrome et Edge sur ordinateur le permettent).</p>
     <div class="kv"><span>Copie hors de cet appareil</span><b style="color:${GH.token && SYNC.last && !SYNC.err ? "var(--green)" : "var(--orange)"}">${!GH.token ? "aucune (jeton manquant)" : SYNC.err ? "synchronisation en erreur" : SYNC.last ? `synchronisée le ${new Date(SYNC.last).toLocaleString("fr-FR")}` : "pas encore synchronisée"}</b></div>
@@ -3319,7 +3323,7 @@ async function exportData() {
 
 /* ═════════ sauvegarde automatique dans un dossier (Google Drive pour ordinateur) ═════════
    Chrome et Edge sur ordinateur (API File System Access). Le dossier choisi est mémorisé ; une app installée garde l'autorisation. */
-const BK = { can:"showDirectoryPicker" in window, dir:null, dirName:"", perm:"none", err:"", last:lsGet(CONFIG.key + ":lastbackup") || 0 };
+const BK = { can:"showDirectoryPicker" in window, dir:null, dirName:"", perm:"none", err:"", warn:"", last:lsGet(CONFIG.key + ":lastbackup") || 0 };
 async function bkInit() {
   if (!BK.can) return;
   try { const h = await store.get("bkdir"); if (!h || !h.queryPermission) return; BK.dir = h; BK.dirName = h.name; BK.perm = await h.queryPermission({ mode:"readwrite" }); if (BK.perm === "granted") bkSoon(1500); } catch {}
@@ -3336,32 +3340,63 @@ async function bkResume() { if (!BK.dir) return; try { BK.perm = await BK.dir.re
 async function bkFile(name, txt) { const fh = await BK.dir.getFileHandle(name, { create:true }); const w = await fh.createWritable(); await w.write(txt); await w.close(); }
 let bkT, bkBusy = false; const BK_MONTHS = 12;
 function bkSoon(ms = 8000) { if (!BK.dir || BK.perm !== "granted") return; clearTimeout(bkT); bkT = setTimeout(() => bkWrite(false), ms); }
+/* Cause d'un échec d'écriture, en clair (le nom technique reste entre parenthèses pour le diagnostic). */
+function bkErrText(e) {
+  const n = (e && e.name) || "Error";
+  const t = { NotFoundError:"dossier introuvable : Google Drive pour ordinateur est arrêté ou déconnecté, ou le dossier a été déplacé, renommé ou supprimé",
+    InvalidStateError:"dossier plus accessible (Google Drive pour ordinateur a probablement redémarré)",
+    NoModificationAllowedError:"fichier bloqué par un autre programme (Google Drive en cours d'envoi, ou fichier ouvert)",
+    InvalidModificationError:"fichier bloqué par un autre programme (Google Drive en cours d'envoi, ou fichier ouvert)",
+    QuotaExceededError:"plus de place (Google Drive ou disque plein)", SecurityError:"accès refusé par le navigateur",
+    TypeError:"dossier plus accessible (Google Drive pour ordinateur a probablement redémarré)" }[n] || "écriture impossible";
+  return `${t} (${n})`;
+}
+let bkRetryT;
+/* Après une sauvegarde automatique : bandeau de gauche à jour ; accueil et Réglages redessinés seulement si rien n'est en cours de saisie */
+function bkRefresh() {
+  const busy = FORM || !$("#modal").hidden || !$("#sov").hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+  if (!busy && ["", "reglages"].includes(route().p[0] || "")) render(); else renderNav();
+}
 async function bkWrite(manual) {
   if (!BK.dir || BK.perm !== "granted") return false;
   if (bkBusy) { bkSoon(3000); return false; }
-  bkBusy = true; clearTimeout(bkT);
+  bkBusy = true; clearTimeout(bkT); clearTimeout(bkRetryT);
+  let step = "";
   try {
     const txt = backupJson(), d = today(), month = `partenarium-crm-mois-${d.slice(0, 7)}.json`;
-    await bkFile("partenarium-crm-derniere.json", txt);
-    await bkFile(`partenarium-crm-${d}.json`, txt);                       // copie du jour (la dernière version de la journée)
-    try { await BK.dir.getFileHandle(month); } catch { await bkFile(month, txt); } // copie du mois : écrite une seule fois
-    if (GC()) await bkFile("partenarium-crm-guides.json", JSON.stringify(GC(), null, 2));  // contenu des guides, réimportable
-    if (CT.rec && lsGet(CONFIG.key + ":ctbk") !== CT.rec.stamp) { await bkFile("partenarium-crm-modeles-contrats.json", JSON.stringify(CT.rec)); lsSet(CONFIG.key + ":ctbk", CT.rec.stamp); }
-    const lim = addDays(d, -90), mNow = +d.slice(0, 4) * 12 + +d.slice(5, 7), old = [];
-    for await (const [name, h] of BK.dir.entries()) {
-      if (h.kind !== "file") continue;
-      const m = /^partenarium-crm-(\d{4}-\d{2}-\d{2})\.json$/.exec(name), mm = /^partenarium-crm-mois-(\d{4})-(\d{2})\.json$/.exec(name);
-      if ((m && m[1] < lim) || (mm && mNow - (+mm[1] * 12 + +mm[2]) >= BK_MONTHS)) old.push(name);   // copies du jour : 90 jours ; copies du mois : les 12 derniers mois
-    }
-    for (const name of old) await BK.dir.removeEntry(name);
-    BK.err = ""; markBackup(); if (manual) toast(`Sauvegarde écrite dans « ${BK.dirName} ».`);
-    return true;
+    step = "partenarium-crm-derniere.json"; await bkFile(step, txt);
+    step = `partenarium-crm-${d}.json`; await bkFile(step, txt);                       // copie du jour (la dernière version de la journée)
+    step = month; let has = true; try { await BK.dir.getFileHandle(month); } catch (e) { if (e && e.name === "NotFoundError") has = false; else throw e; }
+    if (!has) await bkFile(month, txt);                                                // copie du mois : écrite une seule fois
+    BK.err = ""; markBackup();
   } catch (e) {
-    if (e && e.name === "NotAllowedError") { BK.perm = "prompt"; BK.err = ""; } else BK.err = "écriture impossible dans le dossier";
-    if (manual) toast(BK.err ? "Écriture impossible : vérifiez que Google Drive pour ordinateur est lancé, ou choisissez un autre dossier." : "Autorisation à redonner : touchez « Reprendre ».");
-    return false;
+    if (e && e.name === "NotAllowedError") { BK.perm = "prompt"; BK.err = ""; }
+    else { BK.err = `${bkErrText(e)}, à l'écriture de « ${step} »`; console.warn("Sauvegarde Drive :", step, e); bkRetryT = setTimeout(() => bkWrite(false), 5 * 60000); }  // nouvel essai toutes les 5 minutes
+    if (manual) toast(BK.err ? "Sauvegarde impossible : " + BK.err + "." : "Autorisation à redonner : touchez « Reprendre ».");
+    bkBusy = false; if (!manual) bkRefresh(); return false;
+  }
+  // compléments : leur échec ne bloque pas la sauvegarde, il est seulement signalé
+  const warn = [], extra = async (name, f) => { try { await f(); } catch (e) { warn.push(`${name} : ${bkErrText(e)}`); console.warn("Sauvegarde Drive :", name, e); } };
+  try {
+    const d = today();
+    if (GC()) await extra("partenarium-crm-guides.json", () => bkFile("partenarium-crm-guides.json", JSON.stringify(GC(), null, 2)));  // contenu des guides, réimportable
+    if (CT.rec && lsGet(CONFIG.key + ":ctbk") !== CT.rec.stamp) await extra("partenarium-crm-modeles-contrats.json", async () => { await bkFile("partenarium-crm-modeles-contrats.json", JSON.stringify(CT.rec)); lsSet(CONFIG.key + ":ctbk", CT.rec.stamp); });
+    await extra("nettoyage des anciennes copies", async () => {
+      const lim = addDays(d, -90), mNow = +d.slice(0, 4) * 12 + +d.slice(5, 7), old = [];
+      for await (const [name, h] of BK.dir.entries()) {
+        if (h.kind !== "file") continue;
+        const m = /^partenarium-crm-(\d{4}-\d{2}-\d{2})\.json$/.exec(name), mm = /^partenarium-crm-mois-(\d{4})-(\d{2})\.json$/.exec(name);
+        if ((m && m[1] < lim) || (mm && mNow - (+mm[1] * 12 + +mm[2]) >= BK_MONTHS)) old.push(name);   // copies du jour : 90 jours ; copies du mois : les 12 derniers mois
+      }
+      for (const name of old) await BK.dir.removeEntry(name);
+    });
   } finally { bkBusy = false; }
+  BK.warn = warn.join(" ; ");
+  if (manual) toast(BK.warn ? `Sauvegarde écrite dans « ${BK.dirName} », sauf : ${BK.warn}.` : `Sauvegarde écrite dans « ${BK.dirName} ».`);
+  if (!manual) bkRefresh();
+  return true;
 }
+window.addEventListener("focus", () => { if (BK.dir && BK.perm === "granted" && BK.err) bkSoon(1000); });   // retour sur le CRM : nouvel essai
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (ENT) { entClock(); ENT.dirty = true; entTouch(); entSave(); } if (bkT) bkWrite(false); } });
 window.addEventListener("pagehide", () => { if (ENT) { entClock(); entTouch(); } });
 async function importData(file) {
