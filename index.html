@@ -549,6 +549,7 @@ table.list tbody tr.kb td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
   .kpirow .kpi{flex:0 0 46%;scroll-snap-align:start;padding:12px 14px}
   .jl .when{min-width:0}
 }
+.conslist{display:flex;flex-direction:column;gap:8px;margin:10px 0}.consitem{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;cursor:pointer}.consitem input{margin-top:3px;flex:none}
 /* Contreparties et bilan (lot 3, v2.2.0) */
 table.list.cptable td{vertical-align:middle;white-space:normal;padding:6px 10px;max-width:none}table.list.cptable th{padding:0 10px}table.list.cptable td:nth-child(3),table.list.cptable td:nth-child(4){min-width:120px}table.list.cptable td:nth-child(2),table.list.cptable td:nth-child(5),table.list.cptable td:nth-child(6){white-space:nowrap}.cptable .btn.sm{padding:4px 8px}.cptable .cpr{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
 table.list.cptable td:last-child{white-space:nowrap}
@@ -874,12 +875,15 @@ function ctrControls(x, code, tags) {
   if (withE && x.e && e.pays && !/^france$/i.test(e.pays.trim())) avocat.push("entreprise établie hors de France");
   if (code === "09" && p.paysFiscal && !/^france$/i.test(p.paysFiscal.trim())) avocat.push("ambassadeur établi hors de France");
   if (p.statutJur === "Société sportive (SASP, SAOS…)" || p.niveau === "Professionnel") avocat.push("porteur de niveau professionnel");
+  if (p.sportifPro) avocat.push("sportif professionnel");
+  if ((x.opp && x.opp.naming) || c.naming) avocat.push("naming");
   if (e.formeJur === "Collectivité" || p.statutJur === "Collectivité") avocat.push("partenaire de type collectivité");
   if (avocat.length) avert.push(`Relecture par un avocat avant signature (${avocat.join(", ")}).`);
   if (code === "03") { const tr = tauxReelMin(p.montantPartenaire, x.G); if (tr !== null) avert.push(`Montant visé par partenaire inférieur à 2 500 € : taux réel de la commission minimale ${tr} % (écrit dans le mandat).`); }
   if (["07", "08"].includes(code) && m >= 1000 && (c.contreparties || []).some(l => /influence|ambassad/i.test(l.type || "") || /influence|ambassad/i.test(l.desc || "")) && !x.lie09) avert.push("Contrepartie d'influence d'au moins 1 000 € HT sans contrat 09 lié : le contrat d'influence écrit est obligatoire.");
   const vides = [["agence_assureur", "assureur RC Pro"], ["agence_police", "n° de police RC Pro"], ["mediateur_conso", "médiateur de la consommation"]].filter(([k]) => tg.has(k) && !String((x.agence || {})[{ agence_assureur:"assureur", agence_police:"police", mediateur_conso:"mediateur" }[k]] || "").trim()).map(([, l]) => l);
   if (vides.length) avert.push(`Réglages › Agence à compléter : ${vides.join(", ")}.`);
+  if (code === "06") { const sv = (c.contreparties || []).filter(l => l && (l.type || l.desc) && !(n0(l.valeur) > 0)); if (sv.length) avert.push(`${sv.length} contrepartie${sv.length > 1 ? "s" : ""} sans valeur (${sv.map(l => l.type || l.desc).join(", ")}) : le contrôle du plafond de 25 % du don est faussé. Indiquez la valeur de chaque contrepartie.`); }
   if (["05", "06"].includes(code) && ["À vérifier", "Probable (à confirmer)", ""].includes(p.mecenat || "")) avert.push(`Éligibilité au mécénat « ${p.mecenat || "non renseignée"} » : à vérifier (statuts, comptes, rescrit) avant signature.`);
   return { bloq:bloq.map(noDash), avert:avert.map(noDash) };
 }
@@ -1156,7 +1160,7 @@ if (typeof module !== "undefined") module.exports = { CP_PREUVES, PV_MAX, PV_Q, 
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.1", // à garder identique à VERSION dans sw.js (partcrm-2.2.1)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.2", // à garder identique à VERSION dans sw.js (partcrm-2.2.2)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1279,6 +1283,7 @@ const F = {
     { k:"type", l:"Type", t:"select", s:"Identité", o:["Association / club", "Athlète", "Réalisateur / film", "Événement", "Conférencier / conférence", "Fédération / comité", "Autre"], list:1 },
     { k:"discipline", l:"Discipline ou thème", t:"text", s:"Identité", list:1 },
     { k:"niveau", l:"Niveau", t:"select", s:"Identité", o:["Loisir", "Départemental", "Régional", "National", "International"] },
+    { k:"sportifPro", l:"Sportif professionnel", t:"bool", s:"Identité", show:r => r.type === "Athlète", help:"Contrat de travail avec un club, ou revenus sportifs principaux : relecture du contrat par un avocat obligatoire avant signature." },
     { k:"statutJur", l:"Statut juridique", t:"select", s:"Identité", o:["Association loi 1901", "Association reconnue d'utilité publique", "Société sportive (SASP, SAOS…)", "Entreprise individuelle", "Société", "Particulier", "Collectivité", "Autre"] },
     { k:"adresse", l:"Adresse du siège", t:"text", s:"Identité", help:"Reprise dans les contrats." },
     { k:"dateNaissance", l:"Date de naissance (athlète)", t:"date", s:"Identité", show:r => ["Athlète", "Particulier", "Entreprise individuelle"].includes(r.type) || ["Particulier", "Entreprise individuelle"].includes(r.statutJur) },
@@ -1395,6 +1400,7 @@ const F = {
     { k:"contact", l:"Contact principal", t:"ref", ref:["contact"], s:"Opportunité" },
     { k:"type", l:"Type", t:"select", s:"Opportunité", o:["Parrainage", "Mécénat", "Mixte", "Dotation en nature", "Mécénat de compétences", "Ambassadeur / influence", "Business club"], def:"Parrainage", list:1 },
     { k:"etape", l:"Étape", t:"select", s:"Opportunité", o:STAGES.map(x => x.v), def:"Ciblée", list:1 },
+    { k:"naming", l:"Naming (nom d'une enceinte, d'un événement ou d'une équipe)", t:"bool", s:"Opportunité", help:"Relecture du contrat par un avocat obligatoire avant signature." },
     { k:"montant", l:"Montant HT (numéraire)", t:"money", s:"Montant", list:1 },
     { k:"nature", l:"Dont dotations en nature HT", t:"money", s:"Montant" },
     { k:"partMec", l:"Part en mécénat", t:"pct", s:"Montant", def:0.5, show:r => r.type === "Mixte" },
@@ -2445,6 +2451,9 @@ function submitForm() {
   if (o === "entreprise" && !r.secteur && nafSecteur(r.codeNaf)) r.secteur = nafSecteur(r.codeNaf);
   const id = FORM.id || uid(); r.id = id;
   const isNew = !FORM.id;
+  if (o === "contrat" && r.statut === ENVOI && (isNew || get(id)?.statut !== ENVOI) && !consignesFaites({ ...get(id), ...r })) {
+    r.statut = isNew ? "Brouillon" : get(id).statut; putItem(id, r); closeModal(); render(); askConsignes(id); return;
+  }
   putItem(id, r); closeModal(); toast(isNew ? `${OBJ[o].l} créé${["entreprise", "opportunité", "activité"].includes(OBJ[o].l.toLowerCase()) ? "e" : ""}.` : "Modifications enregistrées.");
   if (isNew && o !== "act") location.hash = "#/r/" + id; else render();
 }
@@ -2468,8 +2477,22 @@ function contratFromOpp(o) {
 
 /* ═════════ changements rapides (Path, Kanban, tâches, contreparties) ═════════ */
 const LOSS_K = { opp:"raisonPerte", porteur:"motifPerte" };
+/* Consignes des notes d'usage du modèle, à cocher avant « Envoyé pour signature » (demande du service Juridique, 13.1) */
+const ENVOI = "Envoyé pour signature";
+const ctConsignes = c => { const code = ctCode(c), f = code && CT.rec?.files?.[code]; return f && Array.isArray(f.notes) ? f.notes.filter(Boolean) : []; };
+const consignesFaites = c => !ctConsignes(c).length || (c.consignesOk && c.consignesOk.genere === (c.genereLe || "") && c.consignesOk.n === ctConsignes(c).length);
+function askConsignes(id) {
+  const c = get(id), ns = ctConsignes(c);
+  $("#modal").innerHTML = `<form class="dlg" id="consform" data-id="${esc(id)}" style="max-width:640px" novalidate><header><h2>Avant l'envoi pour signature</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header>
+    <div class="db"><p class="small" style="margin-top:4px">Consignes du service Juridique pour le modèle ${esc(ctCode(c))}, ${esc(c.type || "")}${c.genereLe ? `, document généré le ${dfr(c.genereLe)}` : ", <b>aucun document généré par le CRM</b>"}. Cochez chaque consigne une fois faite dans le document Word.</p>
+    <div class="conslist">${ns.map((n, i) => `<label class="consitem"><input type="checkbox" data-cons="${i}"><span>${esc(n)}</span></label>`).join("")}</div>
+    <div id="ferr" class="ferr"></div></div>
+    <footer><button type="button" class="btn" data-close="1">Annuler</button><button class="btn pri">Passer à « ${ENVOI} »</button></footer></form>`;
+  $("#modal").hidden = false; document.body.style.overflow = "hidden";
+}
 function setPath(id, k, v, motif) {
   const r = get(id); if (!r || r[k] === v) return;
+  if (r.o === "contrat" && k === "statut" && v === ENVOI && motif !== "consignes" && !consignesFaites(r)) { askConsignes(id); return; }
   const lk = LOSS_K[r.o];
   if (lk && v === "Perdu" && !motif) { askLoss(id, k); return; }        // motif de perte obligatoire
   const upd = { ...r, [k]: v }; if (lk && motif) upd[lk] = motif;
@@ -3361,6 +3384,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id === "recform") { submitForm(); return; }
   if (e.target.id === "ctform") { ctSubmit(); return; }
+  if (e.target.id === "consform") { const f = e.target, boxes = [...f.querySelectorAll("[data-cons]")], left = boxes.filter(b => !b.checked).length; if (left) { $("#ferr").textContent = `Encore ${left} consigne${left > 1 ? "s" : ""} à cocher.`; return; } const c = get(f.dataset.id); putItem(c.id, { ...c, consignesOk:{ genere:c.genereLe || "", n:boxes.length, le:today() } }); closeModal(); setPath(c.id, "statut", ENVOI, "consignes"); return; }
   if (e.target.id === "lossform") { const f = e.target, m = f.elements.motif.value; if (!m) { $("#ferr").textContent = "Choisissez un motif."; return; } closeModal(); setPath(f.dataset.id, f.dataset.k, "Perdu", m); return; }
   if (e.target.id === "composer") {
     const f = e.target, sujet = f.elements.sujet.value.trim(); if (!sujet) { f.elements.sujet.focus(); return; }
@@ -3759,7 +3783,7 @@ async function ctGenerate(c, code, lettre, extra = {}) {
   if (res.manquants.length) lines.push(`À compléter dans Word (${res.manquants.length}) : ${res.manquants.join(", ")}.`);
   if (res.restants.length) lines.push(`Contrôle après génération : ${res.restants.join(" ; ")}.`);
   (f.notes || []).forEach(n => lines.push("Consigne : " + n));
-  lines.push("Relisez le document dans Word ou Google Docs avant de l'envoyer pour signature, puis passez le statut à « Envoyé pour signature ».");
+  lines.push("Relisez le document dans Word ou Google Docs avant de l'envoyer pour signature, puis passez le statut à « Envoyé pour signature » : les consignes ci-dessus vous seront demandées une à une.");
   ctReport(res.manquants.length || res.restants.length ? "Document généré, à compléter" : "Document généré", lines);
 }
 async function ctLettreL1(pid, mo) {
