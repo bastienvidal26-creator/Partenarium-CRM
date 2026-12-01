@@ -3,7 +3,7 @@
  "short_name": "Partenarium",
  "description": "CRM de Partenarium : porteurs de projet, entreprises, opportunités, contrats et contreparties.",
  "lang": "fr",
- "id": "./",
+ "id": "/Partenarium-CRM/",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

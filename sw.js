@@ -1,7 +1,7 @@
 /* Service worker : rend l'application utilisable hors ligne.
    À CHAQUE MISE EN LIGNE, change VERSION (ex. partcrm-1.0.0) ET CONFIG.version dans index.html (ex. partcrm-1.0.1) :
    c'est ce qui déclenche la mise à jour sur le téléphone. */
-const VERSION = "partcrm-2.3.1";
+const VERSION = "partcrm-2.3.2";
 
 // Fichiers de « coquille » mis en cache à l'installation (tout ce qu'il faut pour démarrer sans réseau).
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./fonts/google-sans-flex.woff2",
@@ -19,7 +19,7 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   // supprime les caches des anciennes versions puis prend la main tout de suite
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith("partcrm-") && k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
