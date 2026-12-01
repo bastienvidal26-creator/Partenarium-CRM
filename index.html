@@ -1156,7 +1156,7 @@ if (typeof module !== "undefined") module.exports = { CP_PREUVES, PV_MAX, PV_Q, 
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.0", // à garder identique à VERSION dans sw.js (partcrm-2.2.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.1", // à garder identique à VERSION dans sw.js (partcrm-2.2.1)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -3550,7 +3550,7 @@ async function pvGrant() {        // autorisation à redonner (clic de l'utilisa
 function pvAlert(where) {
   if (!BK.can || !PV.dir) return "";
   if (PV.perm !== "granted") return `<div class="alert warn" id="pvalert" style="margin-top:14px"><div style="flex:1"><b>Dossier des preuves : accès à redonner.</b> Le navigateur demande à nouveau l'autorisation d'écrire dans « ${esc(PV.dirName)} ». Les photos importées depuis le téléphone ne sont pas compressées en attendant.</div><button class="btn sm pri" data-pvgrant="1">Autoriser</button></div>`;
-  if (PV.err) return `<div class="alert warn" id="pvalert" style="margin-top:14px"><div style="flex:1"><b>Dossier des preuves introuvable.</b> ${esc(PV.err)}. Les preuves ne sont ni rangées ni compressées. Si le dossier a été renommé ou déplacé dans Google Drive, choisissez-le de nouveau.</div><button class="btn sm pri" data-pvdir="1">Choisir le dossier</button></div>`;
+  if (PV.err) return `<div class="alert warn" id="pvalert" style="margin-top:14px"><div style="flex:1"><b>Dossier des preuves introuvable.</b> ${esc(PV.err)}. Les preuves ne sont ni rangées ni compressées. Si Google Drive pour ordinateur n'est pas démarré, lancez-le : le CRM réessaie seul toutes les 5 minutes et à votre retour sur le CRM. Si le dossier a été renommé ou déplacé, choisissez-le de nouveau.</div><button class="btn sm" data-pvpass="1">Réessayer</button><button class="btn sm pri" data-pvdir="1">Choisir le dossier</button></div>`;
   return "";
 }
 async function pvSub(c, create) {   // « <année>/<n° du contrat> »
@@ -3602,6 +3602,7 @@ async function pvPass(manual) {
     await walk(PV.dir, [], 0);
     PV.err = "";
   } catch (e) { PV.err = bkErrText(e); rep.erreurs.push("Dossier : " + PV.err); }
+  clearTimeout(PV.retryT); if (PV.err) PV.retryT = setTimeout(() => pvPass(false), 5 * 60000);   // nouvel essai toutes les 5 minutes (Google Drive démarré plus tard)
   PV.busy = false; PV.last = rep; lsSet(CONFIG.key + ":pvlast", rep);
   if (rep.n || manual) toast(pvBilanTxt(rep));
   if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); else renderNav();
@@ -3863,7 +3864,7 @@ async function bkWrite(manual) {
   if (!manual) bkRefresh();
   return true;
 }
-window.addEventListener("focus", () => { if (BK.dir && BK.perm === "granted" && BK.err) bkSoon(1000); });   // retour sur le CRM : nouvel essai
+window.addEventListener("focus", () => { if (BK.dir && BK.perm === "granted" && BK.err) bkSoon(1000); if (PV.dir && PV.perm === "granted" && PV.err && !PV.busy) setTimeout(() => pvPass(false), 1500); });   // retour sur le CRM : nouvel essai
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (ENT) { entClock(); ENT.dirty = true; entTouch(); entSave(); } if (bkT) bkWrite(false); } });
 window.addEventListener("pagehide", () => { if (ENT) { entClock(); entTouch(); } });
 async function importData(file) {
