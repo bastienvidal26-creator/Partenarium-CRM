@@ -550,6 +550,11 @@ table.list tbody tr.kb td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
   .jl .when{min-width:0}
 }
 .conslist{display:flex;flex-direction:column;gap:8px;margin:10px 0}.consitem{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;cursor:pointer}.consitem input{margin-top:3px;flex:none}
+/* Palette, raccourcis, Pour commencer (lot 4, v2.3.0) */
+.keys{width:100%;border-collapse:collapse}.keys td{padding:6px 4px;border-bottom:1px solid var(--line-2);font-size:14px}.keys td:first-child{width:38%;white-space:nowrap}
+.keys kbd{font:600 12px/1 var(--font);padding:3px 7px;border-radius:5px;border:1px solid var(--line);background:var(--panel-2);color:var(--tx)}#keyshelp .keys{width:100%;display:table}
+.item.start .sn{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--panel-2);color:var(--tx-2)}
+.item.start.ok .sn{background:color-mix(in srgb,var(--st-signe) 18%,transparent);color:var(--st-signe)}.item.start.ok b{color:var(--tx-2);text-decoration:line-through}
 /* Contreparties et bilan (lot 3, v2.2.0) */
 table.list.cptable td{vertical-align:middle;white-space:normal;padding:6px 10px;max-width:none}table.list.cptable th{padding:0 10px}table.list.cptable td:nth-child(3),table.list.cptable td:nth-child(4){min-width:120px}table.list.cptable td:nth-child(2),table.list.cptable td:nth-child(5),table.list.cptable td:nth-child(6){white-space:nowrap}.cptable .btn.sm{padding:4px 8px}.cptable .cpr{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
 table.list.cptable td:last-child{white-space:nowrap}
@@ -1042,6 +1047,27 @@ function preuvesAPurger(contrats, auj) {
   const lim = addMonths(auj, -60);
   return (contrats || []).filter(c => c && c.fin && c.fin < lim && !["Brouillon", "Généré", "Envoyé pour signature"].includes(c.statut)).sort((a, b) => a.fin.localeCompare(b.fin));
 }
+/* ── Chiffrement de la copie du dépôt privé (audit B2, v2.2.3). Phrase secrète → clé AES-GCM 256 par PBKDF2-SHA256 ;
+   la phrase n'est jamais enregistrée ; seule la clé (non exportable) reste sur l'appareil. C = l'objet crypto du navigateur. ── */
+const CHIF = { format:"partenarium-chiffre", v:1, iter:600000 };
+const chU8B64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const chB64U8 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+const estChiffre = d => !!d && d.format === CHIF.format;
+/* Qualité de la phrase secrète : 16 caractères au moins, ou 4 mots au moins de 3 lettres */
+function phraseOk(p) { const s = String(p || "").trim(); return s.length >= 16 || s.split(/\s+/).filter(w => w.length >= 3).length >= 4; }
+async function cleDepuisPhrase(phrase, salt, iter, C) {
+  const base = await C.subtle.importKey("raw", new TextEncoder().encode(String(phrase).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  return C.subtle.deriveKey({ name:"PBKDF2", hash:"SHA-256", salt, iterations:iter || CHIF.iter }, base, { name:"AES-GCM", length:256 }, false, ["encrypt", "decrypt"]);
+}
+async function chiffrer(obj, key, salt, iter, C) {
+  const iv = C.getRandomValues(new Uint8Array(12)), data = new Uint8Array(await C.subtle.encrypt({ name:"AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+  return { format:CHIF.format, v:CHIF.v, kdf:"PBKDF2-SHA256", iter:iter || CHIF.iter, alg:"AES-GCM-256", salt:chU8B64(salt), iv:chU8B64(iv), data:chU8B64(data) };
+}
+/* Lève une erreur si la clé ne correspond pas (contrôle d'intégrité AES-GCM) */
+async function dechiffrer(env, key, C) {
+  const out = await C.subtle.decrypt({ name:"AES-GCM", iv:chB64U8(env.iv) }, key, chB64U8(env.data));
+  return JSON.parse(new TextDecoder().decode(out));
+}
 /* Numéro de semaine ISO 8601 */
 function isoWeek(s) { const d = parseYmd(s); if (!d) return 0; const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const wd = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - wd); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
 /* Contrat : commission due, échéancier, rappels, contreparties */
@@ -1153,14 +1179,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.2.2", // à garder identique à VERSION dans sw.js (partcrm-2.2.2)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.3.0", // à garder identique à VERSION dans sw.js (partcrm-2.3.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1698,10 +1724,11 @@ function vHome() {
     <div class="jsum">${done ? `<b>${done}</b> chose${done > 1 ? "s" : ""} à faire${nLate ? ` · <span class="late">${nLate} en retard</span>` : ""}` : "Rien à faire aujourd'hui"}</div></div>
   ${bkAlert}
   ${pvAlert("home")}
+  ${SYNC.needKey ? `<div class="alert warn" id="chifalert" style="margin-top:14px"><div style="flex:1"><b>Synchronisation en pause.</b> ${esc(SYNC.err.replace(/^Synchronisation en pause : /, ""))}</div><button class="btn sm pri" data-chif="saisir">Saisir la phrase secrète</button></div>` : ""}
   ${homeReactivite()}
   ${!bkAlert && BK.dir && BK.perm === "granted" && Object.keys(S.items).length && lsGet(CONFIG.key + ":offline") !== today().slice(0, 7) ? `<div class="alert warn" id="offalert" style="margin-top:14px"><div style="flex:1"><b>Copie hors ligne du mois.</b> Copiez <b>partenarium-crm-mois-${today().slice(0, 7)}.json</b> du dossier « ${esc(BK.dirName)} » sur votre clé USB, puis débranchez-la. Sur la clé, gardez les 12 derniers fichiers.</div><button class="btn sm pri" data-offline="1">C'est fait</button></div>` : ""}
   ${rgpd.length ? `<div class="alert danger" style="margin-top:14px"><div style="flex:1"><b>RGPD : ${rgpd.length} contact${rgpd.length > 1 ? "s" : ""} à supprimer ou anonymiser</b> (aucun contact depuis plus de 3 ans) : ${rgpd.slice(0, 5).map(a => `<a href="#/r/${a.id}" title="${esc(a.why)}">${esc(a.name)}</a>`).join(" · ")}${rgpd.length > 5 ? ` et ${rgpd.length - 5} autre${rgpd.length > 6 ? "s" : ""}` : ""}.</div></div>` : ""}
-  ${!Object.keys(S.items).length ? `<div class="alert info" style="margin-top:14px"><div><b>Bienvenue dans votre CRM.</b> Commencez par créer un porteur de projet ou une entreprise avec le bouton <b>+</b>, ou chargez des données d'exemple pour découvrir l'outil : <a href="#/reglages">Réglages › Données d'exemple</a>.</div></div>` : ""}
+  ${startCard()}
   <div class="card kpirow">
     ${kpi(`Revenus signés ${year}`, eur(comSign), `Objectif ${eur(obj)} · ${obj ? pct(comSign / obj) : "-"}`, "#/rapports/objectifs", `<div class="progress" style="margin:6px 0 4px"><i style="width:${Math.min(100, obj ? comSign / obj * 100 : 0)}%;background:var(--acc)"></i></div>`)}
     ${kpi("Revenus à encaisser", keur(comReste), `déjà encaissé : ${eur(comEnc)}`, "#/rapports/revenus")}
@@ -1724,6 +1751,19 @@ function vHome() {
         ${rec.filter(r => !fv.includes(r)).slice(0, 6).map(r => `<div class="item" data-href="#/r/${r.id}">${oico(r.o, 26)}<div class="t"><b>${esc(rname(r))}</b><span>${OBJ[r.o].l}</span></div></div>`).join("") || `<div class="empty">Les fiches consultées apparaîtront ici. Vos favoris sont dans le bandeau.</div>`}</div></div>
     </div>
   </div>`;
+}
+/* Carte « Pour commencer » (refonte 5.11) : tant qu'il manque des porteurs ou des entreprises ; chaque étape se coche seule */
+function startCard() {
+  if (all("porteur").length && all("entreprise").length) return "";
+  const ag = AGC().agence, st = [
+    ["Importer le fichier des porteurs du Marketing", all("porteur").length > 0, `<button class="btn sm" data-pimp="porteur">Importer</button><a class="btn sm" href="#/reglages">Modèles de fichier</a>`],
+    ["Importer le fichier des entreprises", all("entreprise").length > 0, `<button class="btn sm" data-pimp="entreprise">Importer</button>`],
+    ["Vérifier les Réglages de l'agence (adresse, assurance, médiateur)", !!(ag.adresse && ag.assureur && ag.police), `<a class="btn sm" href="#/reglages">Ouvrir les Réglages</a>`],
+    ["Choisir le dossier de sauvegarde Google Drive", !!(BK.dir && BK.perm === "granted") || !BK.can, BK.can ? `<a class="btn sm" href="#/reglages">Choisir</a>` : `<span class="tiny">sur le PC (Edge)</span>`],
+  ], done = st.filter(x => x[1]).length;
+  return `<div class="card" id="startcard" style="margin-top:14px"><div class="ch"><h2>Pour commencer</h2><span class="small muted">${done} sur 4</span></div><div class="cb">
+    ${st.map(([l, ok, act], i) => `<div class="item start${ok ? " ok" : ""}"><span class="sn">${ok ? "✓" : i + 1}</span><div class="t"><b>${esc(l)}</b></div>${ok ? `<span class="small muted">fait</span>` : act}</div>`).join("")}
+    <p class="tiny" style="margin-bottom:0">Pour découvrir l'outil sans vos données : Réglages › Données d'exemple. Cette carte disparaît dès qu'il y a des porteurs et des entreprises.</p></div></div>`;
 }
 /* Ma journée : une liste unique de ce qui est à faire (refonte 5.1). Une fiche n'a qu'une ligne pour sa relance ou son inactivité (motif « relance » prioritaire). */
 function journee(t) {
@@ -2335,7 +2375,11 @@ function vSettings() {
     <p class="small muted" style="margin-top:0">Copie vos données dans votre dépôt GitHub privé <b>${esc(CONFIG.gh.privateRepo)}</b>. Le même jeton est à saisir sur chaque appareil.</p>
     <input class="inp" type="password" id="tok" placeholder="Jeton GitHub (github_pat_…)" value="${esc(GH.token)}" autocomplete="off">
     <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="savetok">Enregistrer le jeton</button><button class="btn" id="syncnow">Synchroniser</button></div>
-    <p class="tiny">${esc(st)}</p></div></div>
+    <p class="tiny">${esc(st)}</p>
+    <div class="kv" id="chifstate" style="margin-top:12px"><span>Chiffrement de la copie</span><b>${SK.key ? "activé (phrase secrète, AES-GCM 256)" : "non activé"}</b></div>
+    <p class="small" style="margin:6px 0">${SK.key ? "La copie du dépôt privé est illisible sans la phrase secrète. Sur un nouvel appareil, saisissez la même phrase." : "<b>Recommandé (audit de conformité, point B2)</b> : la copie envoyée sur GitHub (États-Unis) contient vos fiches de prospects. Chiffrée par une phrase secrète que vous seul connaissez, elle devient illisible pour GitHub."}</p>
+    ${SYNC.needKey ? `<div class="alert warn" style="margin:8px 0"><div style="flex:1">${esc(SYNC.err)}</div></div>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${!SK.key || SYNC.needKey ? `<button class="btn ${SYNC.needKey ? "pri" : ""}" data-chif="saisir">${SYNC.needKey || !GH.token ? "Saisir la phrase secrète" : "Activer le chiffrement"}</button>` : ""}${SK.key ? `<button class="btn" data-chif="nouvelle">Nouvelle phrase secrète</button>` : ""}</div></div></div>
   </section>
   <section class="setsec" id="set-guides"><h2 class="sth">Guides d'entretien</h2>
   ${guidesCard()}
@@ -2504,8 +2548,44 @@ function setPath(id, k, v, motif) {
   render();
 }
 
-/* ═════════ recherche globale ═════════ */
+/* ═════════ recherche globale et palette d'actions (refonte 5.9, v2.3.0) ═════════ */
 let SRES = [], SSEL = 0;
+const GOTO = [["Ma journée", "#/", "J"], ["Porteurs", "#/porteurs", "P"], ["Entreprises", "#/entreprises", "E"], ["Contacts", "#/contacts", "C"], ["Opportunités", "#/opportunites", "O"], ["Contreparties", "#/contreparties", ""], ["Contrats", "#/contrats", "T"], ["Activités", "#/activites", ""], ["Entretiens", "#/entretiens", ""], ["Rapports", "#/rapports", ""], ["Réglages", "#/reglages", ""]];
+/* Liste des actions : libellé, mots de recherche, action (appelée depuis un clic ou la touche Entrée, donc avec l'accord du navigateur pour ouvrir un fichier) */
+const ACTIONS = () => [
+  ["Nouveau porteur", "creer ajouter", () => openForm("porteur")], ["Nouvelle entreprise", "creer ajouter sponsor", () => openForm("entreprise")],
+  ["Nouveau contact", "creer ajouter personne", () => openForm("contact")], ["Nouvelle opportunité", "creer ajouter vente", () => openForm("opp")],
+  ["Nouvelle activité", "creer tache appel rendez-vous note", () => openForm("act")], ["Démarrer un entretien", "guide decouverte", () => entPicker()],
+  ["Générer un contrat", "word document opportunite", () => ctPicker()],
+  ["Importer des porteurs (CSV)", "fichier import", () => palImport("porteur")], ["Importer des entreprises (CSV)", "fichier import", () => palImport("entreprise")], ["Importer des contacts (CSV)", "fichier import", () => palImport("contact")],
+  ["Préparer la lettre L1", "registre presentations mandat", () => { location.hash = "#/rapports/presentations"; }],
+  ...GOTO.map(([l, h, k]) => ["Aller à : " + l, "ecran " + (k ? "g " + k : ""), () => { location.hash = h; }]),
+  ["Changer de thème (" + (document.documentElement.dataset.theme === "light" ? "passer en sombre" : "passer en clair") + ")", "sombre clair apparence", () => { lsSet(CONFIG.key + ":theme", document.documentElement.dataset.theme === "light" ? "dark" : "light"); applyTheme(); render(); }],
+  ["Raccourcis clavier", "aide touches ?", () => keysHelp()],
+];
+let PACT = [];
+function palImport(o) {     // champ de fichier hors de #app : il survit au changement d'écran
+  location.hash = "#/" + ({ porteur:"porteurs", entreprise:"entreprises", contact:"contacts" }[o] || "porteurs");
+  let i = $("#palimp"); if (!i) { i = document.createElement("input"); i.type = "file"; i.id = "palimp"; i.accept = ".csv,text/csv"; i.hidden = true; document.body.appendChild(i); }
+  i.dataset.limport = o; i.value = ""; i.click();
+}
+function ctPicker() {
+  const l = all("opp").filter(o => isOpen(o) || stageOf(o.etape).won).sort((a, b) => (b.etape === "Négociation") - (a.etape === "Négociation") || rname(a).localeCompare(rname(b), "fr"));
+  $("#modal").innerHTML = `<div class="dlg" style="max-width:560px"><header><h2>Générer un contrat : choisir l'opportunité</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db" style="padding:12px 16px">
+    ${l.length ? l.map(o => `<button class="lcard gpick" data-ctopp="${o.id}">${oico("opp", 30)}<div class="t"><b>${esc(rname(o))}</b><span>${esc(o.etape)} · ${eur(o.montant || 0)}</span></div></button>`).join("") : `<div class="empty">Aucune opportunité en cours ni signée.</div>`}
+    <p class="tiny">Le contrat se génère normalement au stade « Négociation » ; les contrôles avant génération s'appliquent.</p></div></div>`;
+  $("#modal").hidden = false;
+}
+/* Aide des raccourcis (touche ?) */
+function keysHelp() {
+  const k = (t, l) => `<tr><td><kbd>${t}</kbd></td><td>${esc(l)}</td></tr>`;
+  $("#modal").innerHTML = `<div class="dlg" id="keyshelp" style="max-width:520px"><header><h2>Raccourcis clavier</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db"><table class="keys">
+    ${k("Ctrl K ou /", "Rechercher une fiche ou une action")}${k("N", "Créer (porteur, entreprise, contact…)")}${k("?", "Cette liste")}
+    ${GOTO.filter(g => g[2]).map(([l, , t]) => k("G puis " + t, "Aller à : " + l)).join("")}
+    ${k("E", "Modifier la fiche ouverte")}${k("↑ ↓ Entrée", "Se déplacer dans une liste et ouvrir")}${k("Échap", "Fermer")}
+    </table><p class="tiny">Les raccourcis ne marchent pas pendant la saisie dans un champ. Ceux du guide d'entretien (Ctrl + Entrée, O…) ne changent pas.</p></div></div>`;
+  $("#modal").hidden = false;
+}
 function openSearch() {
   $("#sov").innerHTML = `<div class="sbox"><div class="si"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--tx3)"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input id="sq" placeholder="Rechercher un porteur, une entreprise, un contact, un contrat…" autocomplete="off"><button class="iconbtn" data-sclose="1" aria-label="Fermer">✕</button></div><div class="sres" id="sres"></div></div>`;
   $("#sov").hidden = false; searchRun(""); setTimeout(() => $("#sq").focus(), 20);
@@ -2517,10 +2597,12 @@ function searchRun(q) {
   else SRES = Object.values(S.items).filter(r => OBJ[r.o] && (r.o !== "act" || n.length > 2)).map(r => { const hay = norm([rname(r), r.siren, r.rna, r.email, r.tel, r.emailPublic, r.ville, r.bassin, r.federation, r.codeNaf, r.discipline, r.secteur, r.numero, r.fonction].filter(Boolean).join(" ")); const i = hay.indexOf(n); return i < 0 ? null : { r, s:(norm(rname(r)).startsWith(n) ? 0 : 1) * 1000 + i }; }).filter(Boolean).sort((a, b) => a.s - b.s).slice(0, 30).map(x => x.r);
   SSEL = 0;
   const order = ["porteur", "entreprise", "contact", "opp", "contrat", "entretien", "act"];
+  PACT = ACTIONS().filter(a => !n || norm(a[0] + " " + a[1]).includes(n) || n.split(" ").every(w => norm(a[0] + " " + a[1]).includes(w))).slice(0, n ? 8 : 40);
   const groups = n ? order.map(o => [o, SRES.filter(r => r.o === o)]).filter(g => g[1].length) : [["recent", SRES]];
   SRES = groups.flatMap(g => g[1]);
   let i = 0;
-  $("#sres").innerHTML = SRES.length ? groups.map(([o, l]) => `<h4>${o === "recent" ? "Récents" : OBJ[o].lp}</h4>${l.map(r => `<a href="#/r/${r.id}" data-si="${i++}" class="${i === 1 ? "sel" : ""}">${oico(r.o, 28)}<b>${esc(rname(r))}</b><span>${esc(subOf(r))}</span></a>`).join("")}`).join("") : `<div class="empty">${n ? "Aucun résultat." : "Tapez un nom, un SIREN, un e-mail, une ville…"}</div>`;
+  const acts = PACT.length ? `<h4>Actions</h4>${PACT.map((a, j) => `<a href="#" data-pact="${j}" data-si="${i++}" class="${i === 1 ? "sel" : ""}"><span class="oico" style="--c:var(--accent);width:28px;height:28px">${svg(a[0].startsWith("Aller") ? "kanban" : a[0].startsWith("Nouv") ? "plus" : a[0].startsWith("Import") ? "download" : "edit", 2)}</span><b>${esc(a[0])}</b><span></span></a>`).join("")}` : "";
+  $("#sres").innerHTML = SRES.length || PACT.length ? (!n ? "" : acts) + groups.map(([o, l]) => l.length ? `<h4>${o === "recent" ? "Récents" : OBJ[o].lp}</h4>${l.map(r => `<a href="#/r/${r.id}" data-si="${i++}" class="${i === 1 ? "sel" : ""}">${oico(r.o, 28)}<b>${esc(rname(r))}</b><span>${esc(subOf(r))}</span></a>`).join("")}` : "").join("") + (n ? "" : acts) : `<div class="empty">${n ? "Aucun résultat." : "Tapez un nom, un SIREN, un e-mail, une ville…"}</div>`;
 }
 const subOf = r => r.o === "porteur" ? [r.type, r.ville].filter(Boolean).join(" · ") : r.o === "entreprise" ? [r.secteur, r.ville].filter(Boolean).join(" · ") : r.o === "contact" ? rname(get(r.compte)) : r.o === "opp" ? r.etape : r.o === "contrat" ? r.type : r.o === "act" ? r.type : r.o === "entretien" ? dfr(r.date) : "";
 
@@ -3213,6 +3295,7 @@ function vGuidesEdit() {
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.closest("#gs")) { openSearch(); return; }
+  { const pa = t.closest("[data-pact]"); if (pa) { e.preventDefault(); const a = PACT[+pa.dataset.pact]; closeSearch(); if (a) a[2](); return; } }
   if (t.closest("[data-sclose]") || t.id === "sov") { closeSearch(); return; }
   const sa = t.closest("#sov a"); if (sa) { e.preventDefault(); location.hash = sa.getAttribute("href"); closeSearch(); return; }
   if (t.closest("#newbtn")) { newMenu(); return; }
@@ -3307,6 +3390,8 @@ document.addEventListener("click", e => {
   if (d.entnew) { entPicker(); return; }
   if (d.entpick) { const id = d.entpick; closeModal(); openGuidePicker(id); return; }
   if (d.print) { window.print(); return; }
+  if (d.chif) { chifDialog(d.chif); return; }
+  if (d.pimp) { palImport(d.pimp); return; }
   if (d.resetInact) { S.cfg.inact = { opp:{}, porteur:{} }; save("cfg"); render(); toast("Délais d'inactivité par défaut rétablis."); return; }
   if (d.l1sent) { lsSet(CONFIG.key + ":l1:" + d.l1sent, true); render(); toast("Registre du mois noté comme envoyé."); return; }
   if (d.resetProba) { S.cfg.proba = { opp:{}, porteur:{} }; applyProba(); save("cfg"); render(); toast("Probabilités par défaut rétablies."); return; }
@@ -3384,6 +3469,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id === "recform") { submitForm(); return; }
   if (e.target.id === "ctform") { ctSubmit(); return; }
+  if (e.target.id === "chifform") { chifSubmit(e.target); return; }
   if (e.target.id === "consform") { const f = e.target, boxes = [...f.querySelectorAll("[data-cons]")], left = boxes.filter(b => !b.checked).length; if (left) { $("#ferr").textContent = `Encore ${left} consigne${left > 1 ? "s" : ""} à cocher.`; return; } const c = get(f.dataset.id); putItem(c.id, { ...c, consignesOk:{ genere:c.genereLe || "", n:boxes.length, le:today() } }); closeModal(); setPath(c.id, "statut", ENVOI, "consignes"); return; }
   if (e.target.id === "lossform") { const f = e.target, m = f.elements.motif.value; if (!m) { $("#ferr").textContent = "Choisissez un motif."; return; } closeModal(); setPath(f.dataset.id, f.dataset.k, "Perdu", m); return; }
   if (e.target.id === "composer") {
@@ -3394,6 +3480,7 @@ document.addEventListener("submit", e => {
     toast("Activité enregistrée."); render();
   }
 });
+let GKEY = 0;   // « G » pressé : la touche suivante choisit l'écran
 document.addEventListener("keydown", e => {
   if (ENT && route().p[0] === "entretien" && !route().p[2] && $("#modal").hidden && $("#sov").hidden) {
     const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ""), n = gPhases(ENT.r.guide).length, i = ENT.r.phase || 0;
@@ -3410,6 +3497,10 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") { if (!$("#sov").hidden) closeSearch(); else closeModal(); return; }
   const free = !inFld && !e.ctrlKey && !e.metaKey && !e.altKey && $("#modal").hidden && $("#sov").hidden && route().p[0] !== "entretien";
   if (free && (e.key === "n" || e.key === "N")) { e.preventDefault(); newMenu(); return; }
+  if (free && e.key === "?") { e.preventDefault(); keysHelp(); return; }
+  if (free && (e.key === "g" || e.key === "G")) { e.preventDefault(); GKEY = Date.now(); return; }
+  if (free && GKEY && Date.now() - GKEY < 1500) { const g = GOTO.find(x => x[2] && x[2] === e.key.toUpperCase()); GKEY = 0; if (g) { e.preventDefault(); location.hash = g[1]; return; } }
+  if (free && (e.key === "e" || e.key === "E") && route().p[0] === "r") { const b = document.querySelector("[data-edit]"); if (b) { e.preventDefault(); b.click(); return; } }
   const tb = document.querySelector("table.list tbody");
   if (free && tb && tb.offsetParent && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
     const rows = [...tb.querySelectorAll("tr[data-href]")]; if (!rows.length) return;
@@ -3420,7 +3511,7 @@ document.addEventListener("keydown", e => {
   }
   if (!$("#sov").hidden && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
     const links = [...document.querySelectorAll("#sres a")]; if (!links.length) return;
-    if (e.key === "Enter") { e.preventDefault(); location.hash = links[SSEL].getAttribute("href"); closeSearch(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const L = links[SSEL]; if (L.dataset.pact !== undefined) { const a = PACT[+L.dataset.pact]; closeSearch(); if (a) a[2](); return; } location.hash = L.getAttribute("href"); closeSearch(); return; }
     e.preventDefault(); SSEL = (SSEL + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length; links.forEach((a, i) => a.classList.toggle("sel", i === SSEL)); links[SSEL].scrollIntoView({ block:"nearest" });
   }
   const l = e.target.closest && e.target.closest("label.filebtn"); if (l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); l.querySelector("input[type=file]")?.click(); }
@@ -4025,7 +4116,11 @@ function loadDemo() {
 
 /* ═════════ synchronisation (dépôt GitHub privé) ═════════ */
 const GH = { token: lsGet(CONFIG.key + ":gh") || "" };
-const SYNC = { busy:false, last: lsGet(CONFIG.key + ":lastsync") || 0, err:"", dirty:false };
+const SYNC = { busy:false, last: lsGet(CONFIG.key + ":lastsync") || 0, err:"", dirty:false, needKey:"" };
+/* Clé de chiffrement de la copie synchronisée (CryptoKey non exportable, gardée dans IndexedDB de cet appareil) */
+const SK = { key:null, salt:null, iter:CHIF.iter, prev:null, rekey:false };
+async function skInit() { try { const k = await store.get("synckey"); if (k && k.key) { SK.key = k.key; SK.salt = k.salt; SK.iter = k.iter || CHIF.iter; SK.prev = k.prev || null; SK.rekey = !!k.rekey; } } catch {} }
+const skSave = () => store.set("synckey", { key:SK.key, salt:SK.salt, iter:SK.iter, prev:SK.prev, rekey:SK.rekey });
 let syncT; const SYNC_EVERY = window.__SYNC_EVERY || 10 * 60000;
 function syncSoon() { SYNC.dirty = true; clearTimeout(syncT); syncT = setTimeout(syncNow, 5000); }
 async function gh(path, opts = {}, raw) {
@@ -4050,18 +4145,28 @@ async function syncNow(manual, retry) {
   if (!GH.token || !navigator.onLine || SYNC.busy) { if (manual && !GH.token) toast("Ajoutez d'abord votre jeton GitHub."); return; }
   SYNC.busy = true; SYNC.err = "";
   try {
-    const rem = await getRemote("crm.json"), R = rem.data || {}, fl = { local:false, remote:!rem.sha };
+    const rem = await getRemote("crm.json"), fl = { local:false, remote:!rem.sha };
+    let R = rem.data || {};
+    if (estChiffre(rem.data) && SK.rekey && rem.data.salt !== chU8B64(SK.salt)) {   // nouvelle phrase : lire la copie avec l'ancienne clé, puis la rechiffrer
+      R = {}; if (SK.prev && rem.data.salt === chU8B64(SK.prev.salt)) { try { R = await dechiffrer(rem.data, SK.prev.key, crypto); } catch { R = {}; } }
+      fl.remote = true;
+    } else if (estChiffre(rem.data)) {                                            // copie chiffrée : il faut la clé de cette copie
+      if (!SK.key) { SYNC.needKey = "absente"; throw Object.assign(new Error("cle"), { cle:true }); }
+      try { R = await dechiffrer(rem.data, SK.key, crypto); } catch { SYNC.needKey = "differente"; throw Object.assign(new Error("cle"), { cle:true }); }
+      if (rem.data.salt !== chU8B64(SK.salt)) { SYNC.needKey = "differente"; throw Object.assign(new Error("cle"), { cle:true }); }
+    } else if (SK.key && rem.sha) fl.remote = true;                                // copie encore en clair : la remplacer par la copie chiffrée
+    SYNC.needKey = "";
     const m = merge(S.items, R.items || {}, S.del, R.del || {}, fl);
     if (migrateAll(m.out)) { fl.remote = true; fl.local = true; }
     if (fl.local) { S.items = m.out; S.del = m.del; save("items"); save("del"); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
-    if (fl.remote || SYNC.dirty) await putRemote("crm.json", { v:1, updated:Date.now(), items:m.out, del:m.del }, rem.sha);
+    if (fl.remote || SYNC.dirty) { const doc = { v:1, updated:Date.now(), items:m.out, del:m.del }; await putRemote("crm.json", SK.key ? await chiffrer(doc, SK.key, SK.salt, SK.iter, crypto) : doc, rem.sha); if (SK.rekey) { SK.rekey = false; SK.prev = null; await skSave(); } }
     SYNC.dirty = false; SYNC.last = Date.now(); lsSet(CONFIG.key + ":lastsync", SYNC.last);
     try { await ctSync(); } catch {}                                            // modèles de contrats (fichier séparé, seulement quand la version change)
     if (manual) toast("Synchronisé.");
   } catch (e) {
     SYNC.busy = false;
     if ((e.status === 409 || e.status === 422) && !retry) return syncNow(manual, true);
-    SYNC.err = e.status === 404 ? "Dépôt privé introuvable, ou le jeton n'y a pas accès." : (e.status === 401 || e.status === 403) ? "Jeton invalide ou sans la permission Contents (lecture et écriture)." : "Synchronisation impossible pour le moment.";
+    SYNC.err = e.cle ? (SYNC.needKey === "absente" ? "Synchronisation en pause : la copie du dépôt privé est chiffrée. Saisissez la phrase secrète sur cet appareil (Réglages › Synchronisation)." : "Synchronisation en pause : la phrase secrète de cet appareil ne correspond plus à celle du dépôt privé (changée sur un autre appareil ?). Saisissez la phrase actuelle.") : e.status === 404 ? "Dépôt privé introuvable, ou le jeton n'y a pas accès." : (e.status === 401 || e.status === 403) ? "Jeton invalide ou sans la permission Contents (lecture et écriture)." : "Synchronisation impossible pour le moment.";
     if (manual) toast(SYNC.err);
   }
   SYNC.busy = false; if (route().p[0] === "reglages" && !/INPUT/.test(document.activeElement?.tagName || "")) render();
@@ -4069,6 +4174,39 @@ async function syncNow(manual, retry) {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - SYNC.last > 60000) syncNow(); else if (document.visibilityState === "hidden" && SYNC.dirty) { clearTimeout(syncT); syncNow(); } });
 setInterval(() => { if (document.visibilityState === "visible" && Date.now() - SYNC.last > 9 * 60000) syncNow(); }, SYNC_EVERY);
 window.addEventListener("online", () => syncNow());
+
+/* Dialogue de la phrase secrète : « saisir » (copie déjà chiffrée : vérifie la phrase) ou première activation ; « nouvelle » : nouvelle phrase, la copie est rechiffrée */
+async function chifDialog(mode) {
+  if (!GH.token) { toast("Enregistrez d'abord le jeton GitHub."); return; }
+  let rem = null; try { rem = await getRemote("crm.json"); } catch { toast("Dépôt privé injoignable : réessayez quand vous êtes en ligne."); return; }
+  const enc = estChiffre(rem.data) && mode !== "nouvelle";
+  $("#modal").innerHTML = `<form class="dlg" id="chifform" data-mode="${enc ? "saisir" : "creer"}" style="max-width:560px" novalidate><header><h2>${enc ? "Phrase secrète de la synchronisation" : mode === "nouvelle" ? "Nouvelle phrase secrète" : "Activer le chiffrement"}</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header>
+    <div class="db">${enc ? `<p class="small">La copie du dépôt privé est chiffrée. Saisissez la phrase secrète choisie sur votre autre appareil.</p>` : `<p class="small">Choisissez une phrase d'au moins 16 caractères ou de 4 mots (par exemple quatre mots sans lien entre eux). <b>Notez-la sur papier et rangez-la</b> : sans elle, la copie du dépôt privé est illisible, et ni Partenarium ni GitHub ne peuvent la retrouver. Vos données sur ce PC et vos sauvegardes Google Drive ne sont pas concernées.</p>${mode === "nouvelle" ? `<p class="small"><b>Sur vos autres appareils</b>, la synchronisation se mettra en pause jusqu'à ce que vous y saisissiez la nouvelle phrase ; leurs fiches ne sont pas perdues. Si la copie actuelle du dépôt ne peut plus être lue (ancienne phrase oubliée), elle est remplacée par les données de cet appareil.</p>` : ""}`}
+      <div class="fld"><label for="chif1">Phrase secrète</label><input type="password" id="chif1" autocomplete="new-password"></div>
+      ${enc ? "" : `<div class="fld"><label for="chif2">La même, une seconde fois</label><input type="password" id="chif2" autocomplete="new-password"></div>`}
+      <div id="ferr" class="ferr"></div></div>
+    <footer><button type="button" class="btn" data-close="1">Annuler</button><button class="btn pri">${enc ? "Déverrouiller" : "Chiffrer la copie"}</button></footer></form>`;
+  $("#modal").hidden = false; document.body.style.overflow = "hidden"; setTimeout(() => $("#chif1")?.focus(), 30);
+}
+async function chifSubmit(f) {
+  const p1 = $("#chif1").value, err = t => { $("#ferr").textContent = t; };
+  try {
+    if (f.dataset.mode === "saisir") {
+      const rem = await getRemote("crm.json"); if (!estChiffre(rem.data)) { err("La copie du dépôt n'est plus chiffrée : fermez et choisissez « Activer le chiffrement »."); return; }
+      err("Vérification…"); const salt = chB64U8(rem.data.salt), key = await cleDepuisPhrase(p1, salt, rem.data.iter, crypto);
+      try { await dechiffrer(rem.data, key, crypto); } catch { err("Phrase secrète incorrecte."); return; }
+      Object.assign(SK, { key, salt, iter:rem.data.iter, prev:null, rekey:false }); await skSave();
+    } else {
+      if (!phraseOk(p1)) { err("Trop courte : 16 caractères au moins, ou 4 mots."); return; }
+      if (p1 !== $("#chif2").value) { err("Les deux saisies sont différentes."); return; }
+      err("Chiffrement…"); const salt = crypto.getRandomValues(new Uint8Array(16)), key = await cleDepuisPhrase(p1, salt, CHIF.iter, crypto);
+      const prev = SK.key ? { key:SK.key, salt:SK.salt } : null;
+      Object.assign(SK, { key, salt, iter:CHIF.iter, prev, rekey:true }); await skSave();
+      SYNC.dirty = true;
+    }
+  } catch { err("Le navigateur n'a pas pu calculer la clé."); return; }
+  closeModal(); SYNC.needKey = ""; SYNC.err = ""; await syncNow(true); render();
+}
 
 /* ═════════ démarrage ═════════ */
 async function boot() {
@@ -4080,7 +4218,7 @@ async function boot() {
   if (migrateAll(S.items)) { save("items"); SYNC.dirty = true; }
   const dr = lsGet(CONFIG.key + ":entdraft");                       // brouillon d'entretien non encore enregistré (fermeture brutale)
   if (dr && dr.id && S.items[dr.id] && (dr._saved || 0) > (S.items[dr.id].updated || 0)) { const { _saved, ...x } = dr; S.items[dr.id] = { ...x, updated:Date.now() }; save("items"); SYNC.dirty = true; }
-  await bkInit(); await ctInit(); await pvInit();
+  await bkInit(); await ctInit(); await pvInit(); await skInit();
   if (PV.dir && PV.perm === "granted") setTimeout(() => pvPass(false), 2500);      // passage de compression à chaque ouverture sur le PC
   applyTheme(); render(); syncNow();
   if ("serviceWorker" in navigator) {
