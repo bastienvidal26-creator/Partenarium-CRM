@@ -267,7 +267,7 @@ textarea.inp{min-height:64px;resize:vertical}
 .sres a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:var(--tx)}
 .sres a .oico{width:28px;height:28px;border-radius:7px}
 .sres a span{color:var(--tx3);font-size:13px}
-.sres a.sel,.sres a:hover{background:var(--fill);text-decoration:none}
+.sres a.sel{background:var(--fill);text-decoration:none}.sres a:hover{text-decoration:none}
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(8px);background:var(--panel3);color:var(--tx);padding:11px 18px;border-radius:99px;font-weight:500;opacity:0;transition:.2s;pointer-events:none;z-index:80;max-width:90vw;text-align:center;box-shadow:var(--shadow)}
 #toast.on{opacity:1;transform:translateX(-50%)}
 .vh-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none;left:0;top:0}
@@ -394,7 +394,7 @@ textarea.inp{min-height:64px;resize:vertical}
   header.top,nav.objnav,nav.tabbar,.noprint,#toast,.fab,.drawer{display:none!important}
   main{padding:0;max-width:none}
   .recap{border:0;max-width:none}
-  .rc-print{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid var(--print-ti)}.rc-print img{width:34px;height:34px;border-radius:8px}.rc-print span{margin-left:auto;font-size:12px;color:var(--print-tx)}
+  .rc-print{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid var(--print-ti)}.rc-print img.prlogo{width:50mm;height:auto}.rc-print span{margin-left:auto;font-size:12px;color:var(--print-tx)}
   .pill{border:1px solid currentColor}
   a{color:var(--print-tx)}
   @page{size:A4;margin:14mm}
@@ -538,9 +538,14 @@ table.list tbody tr.kb td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .jgrid .bars .b{grid-template-columns:minmax(170px,1.2fr) 1fr 84px}.bars .jina{white-space:nowrap}
 @media (max-width:1023px){.jgrid .bars .b{grid-template-columns:minmax(150px,1.3fr) 1fr 72px}}.bars a.b:hover{background:var(--panel-2)}
 .kcard.inactive{border-left:3px solid var(--danger)}
-.kcard .meta{flex-direction:column;align-items:flex-start;gap:1px}.kcard .meta span{white-space:nowrap}
+.kcard .meta{flex-direction:column;align-items:flex-start;gap:1px}.kcard .meta span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* C2 (v2.3.1) : nom de la carte sur 3 lignes au plus (nom complet au survol), aucune ligne qui déborde */
+.kcard{min-width:0}.kcard>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .kina{margin-top:6px;font-size:12px;font-weight:600;color:var(--danger)}
 .kanban.one{grid-auto-columns:minmax(260px,420px)}
+/* Correction C2 (v2.3.1) : à partir de 1180 px, les colonnes se partagent toute la largeur, sans défilement ; en dessous, défilement avec des colonnes de 220 px */
+.kanban:not(.one){grid-auto-flow:column;grid-auto-columns:220px;overflow-x:auto;scroll-snap-type:none}
+@media (min-width:1180px){.kanban:not(.one){grid-auto-flow:row;grid-template-columns:repeat(var(--n),minmax(0,1fr));grid-auto-columns:auto;overflow-x:visible}}
 .inatag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent);white-space:nowrap;vertical-align:1px}
 @media (max-width:1179px){.jgrid{grid-template-columns:1fr}}
 @media (max-width:1023px){
@@ -560,7 +565,7 @@ table.list.cptable td{vertical-align:middle;white-space:normal;padding:6px 10px;
 table.list.cptable td:last-child{white-space:nowrap}
 .bilan{background:var(--logo-bg);color:var(--print-tx);border-radius:10px;padding:28px 32px;max-width:900px}
 .bilan header{display:flex;gap:18px;align-items:center;border-bottom:2px solid var(--print-ti);padding-bottom:12px;margin-bottom:14px}
-.bilan .bl-logo{font-size:22px;color:var(--print-ti)}.bilan h1{font-size:22px;margin:0;color:var(--print-ti)}.bilan h2{font-size:15px;color:var(--print-ti);margin:18px 0 6px;text-transform:uppercase;letter-spacing:.06em}
+.bilan img.prlogo{width:50mm;max-width:190px;height:auto;flex:none}.bilan h1{font-size:22px;margin:0;color:var(--print-ti)}.bilan h2{font-size:15px;color:var(--print-ti);margin:18px 0 6px;text-transform:uppercase;letter-spacing:.06em}
 .bilan p{margin:2px 0}.bilan a{color:var(--print-ti)}
 .bilan table{width:100%;border-collapse:collapse;font-size:13px}.bilan th,.bilan td{border:1px solid color-mix(in srgb,var(--print-tx) 25%,transparent);padding:6px 8px;text-align:left;vertical-align:top}
 .bilan .bl-kv th{width:22%;font-weight:600}
@@ -586,6 +591,8 @@ table.list.cptable td:last-child{white-space:nowrap}
 .path button:hover{filter:none;color:var(--tx)}
 .path button.cur:hover{color:var(--on-accent)}
 .pmore{position:relative;flex:none}
+.rmore{display:none}.rmore .pmenu button.danger{color:var(--danger);display:flex;align-items:center;gap:8px}
+@media (max-width:1023px){.ractions .rdel{display:none}.rmore{display:block;margin-left:auto}}
 .pmore>button{width:44px;border-right:0!important;border-radius:0 7px 7px 0!important}
 .pmenu{position:absolute;right:0;top:40px;z-index:20;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:4px;min-width:180px}
 .pmenu button{display:block;width:100%;height:32px;text-align:left;border:0!important;border-radius:6px!important;background:transparent;color:var(--tx);padding:0 10px;cursor:pointer}
@@ -638,7 +645,7 @@ table.list.cptable td:last-child{white-space:nowrap}
 .dlg>footer{border-top:1px solid var(--line-2);border-radius:0 0 12px 12px;background:var(--panel)}
 .sbox{max-width:640px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .sres h4{font:600 11px/1.3 var(--font);letter-spacing:1.1px;color:var(--label)}
-.sres a.sel,.sres a:hover{background:var(--panel-2)}
+.sres a.sel{background:var(--panel-2)}
 #toast{background:var(--panel-2);border:1px solid var(--line);border-radius:10px}
 .drawer{background:var(--panel);border-left:1px solid var(--line)}
 .q-dire{font-size:20px;line-height:1.5;font-weight:500;border-left-color:var(--accent)}
@@ -983,6 +990,20 @@ function inactivite(r, acts, reglages, auj) {
   const j = daysBetween(last, auj);
   return j >= n ? { inactif:true, jours:j, motif:"sans action" } : none;
 }
+/* Deux versions des modèles de contrats identiques (même version, mêmes fichiers) : pas de « version précédente » à proposer (v2.3.1) */
+function ctMemes(a, b) {
+  if (!a || !b || a.version !== b.version) return false;
+  const fa = a.files || {}, fb = b.files || {}, ka = Object.keys(fa).sort(), kb = Object.keys(fb).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (fa[k] && fa[k].b64) === (fb[k] && fb[k].b64));
+}
+/* Cycle de vente de Ma journée (correction C1 du Design, v2.3.1) : « relance dépassée » quand c'est le motif, « sans action » sinon ; deux lignes si les deux existent */
+function cycleLignes(ias) {
+  const out = [], rel = (ias || []).filter(x => x && x.motif === "relance"), sa = (ias || []).filter(x => x && x.motif === "sans action");
+  const mx = l => Math.max(0, ...l.map(x => +x.jours || 0));
+  if (rel.length) out.push(rel.length === 1 ? `1 relance dépassée de ${mx(rel)} j` : `${rel.length} relances dépassées (jusqu'à ${mx(rel)} j)`);
+  if (sa.length) out.push(`${sa.length} sans action depuis ${mx(sa)} j`);
+  return out;
+}
 /* ── Contreparties et preuves (lot 3, refonte 5.6 v1.3, option B : photos dans Google Drive seulement, toujours compressées) ── */
 const CP_PREUVES = ["Photo du support", "Publication en ligne", "Document PDF", "Attestation du porteur", "Aucune"];
 const PV_MAX = 1600, PV_Q = 0.75, PV_KO = 400 * 1024;
@@ -1179,14 +1200,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.3.0", // à garder identique à VERSION dans sw.js (partcrm-2.3.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.3.1", // à garder identique à VERSION dans sw.js (partcrm-2.3.1)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1523,6 +1544,21 @@ const store = (() => {
 /* ═════════ état ═════════ */
 const CFG0 = { grid:{ ...GRID }, tax:{ ...TAX }, objectif:15840, packDefaut:890, proba:{ opp:{}, porteur:{} }, inact:{ opp:{}, porteur:{} } };
 /* Délais d'inactivité en vigueur : réglages, sinon valeurs du service Finance et commercial ; 0 ou vide = jamais */
+/* Réglages du cycle de vente synchronisés entre le PC et le téléphone (écarts 28 et 31 du Design, v2.3.1) :
+   délais d'inactivité, probabilités par étape et « C'est envoyé » de la lettre L1, dans l'enregistrement « cfg-cycle » (la version la plus récente gagne) */
+const CYC = "cfg-cycle";
+const vide2 = x => !x || (!Object.keys(x.opp || {}).length && !Object.keys(x.porteur || {}).length);
+function cycleLoad() {
+  const r = S.items[CYC]; if (!r) return false;
+  S.cfg.inact = { opp:{ ...(r.inact?.opp || {}) }, porteur:{ ...(r.inact?.porteur || {}) } };
+  S.cfg.proba = { opp:{ ...(r.proba?.opp || {}) }, porteur:{ ...(r.proba?.porteur || {}) } };
+  save("cfg"); applyProba(); return true;
+}
+function cycleSave(l1mo) {
+  const r = S.items[CYC];
+  putItem(CYC, { id:CYC, o:"_cycle", inact:S.cfg.inact || { opp:{}, porteur:{} }, proba:S.cfg.proba || { opp:{}, porteur:{} }, l1:{ ...(r?.l1 || {}), ...(l1mo ? { [l1mo]:true } : {}) }, created:r?.created });
+}
+const l1Sent = mo => !!lsGet(CONFIG.key + ":l1:" + mo) || !!S.items[CYC]?.l1?.[mo];
 const INACT = () => { const c = S.cfg.inact || {}; return { opp:{ ...INACT0.opp, ...(c.opp || {}) }, porteur:{ ...INACT0.porteur, ...(c.porteur || {}) } }; };
 const S = { items:{}, del:{}, cfg:JSON.parse(JSON.stringify(CFG0)), ui:{ cpv:0, cpg:"", entv:0, sort:{}, view:{}, q:{}, kanban:matchMedia("(min-width:1024px)").matches, tab:{}, report:"pipeline", repMonth:"", repPorteur:"", repYear:"" } };
 const saveT = {};
@@ -1702,7 +1738,7 @@ function vHome() {
   const acts = all("act").filter(a => a.statut !== "Fait" && a.type !== "Note").sort((a, b) => (a.date || "9").localeCompare(b.date || "9"));
   const late = acts.filter(a => a.date && a.date < t), soon = acts.filter(a => !a.date || a.date >= t).slice(0, 8);
   const relances = open.filter(o => o.relance && o.relance <= addDays(t, 7)).sort((a, b) => a.relance.localeCompare(b.relance));
-  const ech = echeances(t);
+  const ech = echeances(t).filter(e => !e.what.startsWith("Contreparties à livrer"));
   const byStage = STAGES.filter(s => !s.closed).map(s => { const l = opps.filter(o => o.etape === s.v); return { s, n:l.length, m:l.reduce((x, o) => x + (+o.montant || 0), 0) }; });
   const maxM = Math.max(1, ...byStage.map(x => x.m));
   const rgpd = rgpdAlerts(t);
@@ -1744,7 +1780,7 @@ function vHome() {
     </div></div>
     <div class="col">
       <div class="card"><div class="ch"><h2>Cycle de vente</h2><a class="btn sm" href="#/opportunites?k=1">Vue en colonnes</a></div><div class="cb bars">
-        ${byStage.map(x => { const ia = inOpp.filter(y => y.o.etape === x.s.v), mx = Math.max(0, ...ia.map(y => y.ia.jours)); return `<a class="b" href="#/opportunites?k=1&st=${encodeURIComponent(x.s.v)}"><span>${esc(x.s.v)} <span class="tiny">(${x.n})</span>${ia.length ? `<span class="late small jina">${ia.length} sans action depuis ${mx} j</span>` : ""}</span><span class="tr"><i style="width:${x.m / maxM * 100}%;--c:${x.s.c}"></i></span><span class="num" style="text-align:right">${keur(x.m)}</span></a>`; }).join("")}</div></div>
+        ${byStage.map(x => { const ia = inOpp.filter(y => y.o.etape === x.s.v); return `<a class="b" href="#/opportunites?k=1&st=${encodeURIComponent(x.s.v)}"><span>${esc(x.s.v)} <span class="tiny">(${x.n})</span>${cycleLignes(ia.map(y => y.ia)).map(l => `<span class="late small jina">${esc(l)}</span>`).join("")}</span><span class="tr"><i style="width:${x.m / maxM * 100}%;--c:${x.s.c}"></i></span><span class="num" style="text-align:right">${keur(x.m)}</span></a>`; }).join("")}</div></div>
       <div class="card"><div class="ch"><h2>Échéances des contrats</h2></div><div class="cb">
         ${ech.length ? ech.slice(0, 8).map(e => `<div class="item" data-href="#/r/${e.id}"><div class="t"><b>${esc(e.what)}</b><span>${esc(e.sub)}</span></div><span class="small ${e.date < t ? "late" : "muted"}">${dfr(e.date)}</span></div>`).join("") : `<div class="empty">Rien dans les 90 prochains jours.</div>`}</div></div>
       <div class="card"><div class="ch"><h2>Fiches récentes</h2></div><div class="cb">
@@ -1783,7 +1819,7 @@ function journee(t) {
   all("entretien").filter(e => e.statut === "brouillon").forEach(e => add({ kind:"Entretien à terminer", title:rname(get(e.compte)) || "Entretien", detail:gTitle(e), date:t, whenTxt:"à terminer", href:"#/entretien/" + e.id, c:"var(--st-rdv)" }));
   // registre des présentations, du 1er au 5 du mois, tant que la lettre L1 n'est pas notée envoyée
   const mo = t.slice(0, 7), nM = all("porteur").filter(p => MANDAT.includes(p.relation)).length;
-  if (+t.slice(8, 10) <= 5 && nM && !lsGet(CONFIG.key + ":l1:" + mo)) add({ kind:"Registre des présentations", title:`Lettre L1 à ${nM} porteur${nM > 1 ? "s" : ""} sous mandat`, detail:"Liste des entreprises présentées le mois dernier, avant le 5", date:t, whenTxt:"avant le 5", href:"#/rapports/presentations", c:"var(--warn)", btn:`<button class="btn sm" data-l1sent="${mo}">C'est envoyé</button>` });
+  if (+t.slice(8, 10) <= 5 && nM && !l1Sent(mo)) add({ kind:"Registre des présentations", title:`Lettre L1 à ${nM} porteur${nM > 1 ? "s" : ""} sous mandat`, detail:"Liste des entreprises présentées le mois dernier, avant le 5", date:t, whenTxt:"avant le 5", href:"#/rapports/presentations", c:"var(--warn)", btn:`<button class="btn sm" data-l1sent="${mo}">C'est envoyé</button>` });
   // rappels des contrats (reconduction, renouvellement, fin, contreparties) et échéances de paiement non encaissées
   cpRows().filter(x => ["À livrer", "En retard"].includes(x.st) && x.l.datePrevue && x.l.datePrevue <= wk).forEach(x => add({ kind:"Contrepartie à livrer", title:`${x.l.type || "Contrepartie"} · ${x.c.numero || rname(x.c)}`, detail:[x.l.desc, rname(get(x.c.entreprise))].filter(Boolean).join(" · "), date:x.l.datePrevue, href:"#/contreparties?v=" + (x.st === "En retard" ? 1 : 0), cp:x.key, c:CP_ST[x.st] }));
   if (t.slice(5, 7) === "01") { const pg = preuvesAPurger(all("contrat"), t); if (pg.length) add({ kind:"Preuves", title:"Supprimer les preuves des contrats terminés depuis plus de 5 ans", detail:pg.slice(0, 4).map(c => c.numero || rname(c)).join(", ") + (pg.length > 4 ? ` et ${pg.length - 4} autre${pg.length > 5 ? "s" : ""}` : ""), date:t, whenTxt:"en janvier", href:"#/contreparties?v=3&purge=1", c:"var(--warn)" }); }
@@ -1905,8 +1941,8 @@ function lcard(r) {
 }
 function vKanban(rows) {
   const t = today(), st = route().q.get("st"), cols = STAGES.filter(s => !s.closed && (!st || s.v === st));
-  return `${st ? `<div class="alert info" style="margin:0 0 12px"><div style="flex:1">Étape <b>${esc(st)}</b> seulement. Les opportunités sans action récente sont bordées de rouge.</div><a class="btn sm" href="#/opportunites?k=1">Toutes les étapes</a></div>` : ""}<div class="kanban${st ? " one" : ""}">${cols.map(s => { const l = rows.filter(r => r.etape === s.v).map(r => ({ r, ia:inact(r) })).sort((a, b) => (b.ia.inactif - a.ia.inactif) || (b.ia.jours - a.ia.jours)); return `<section class="kcol" data-drop="${esc(s.v)}" style="--c:${s.c}"><header><b>${esc(s.v)}</b><span>${l.length} · ${eur(l.reduce((x, y) => x + (+y.r.montant || 0), 0))}</span></header><div class="kcards">
-    ${l.map(({ r, ia }) => `<div class="kcard${ia.inactif ? " inactive" : ""}" draggable="true" data-drag="${r.id}" data-href="#/r/${r.id}" style="--c:${s.c}"><b>${esc(get(r.porteur)?.nom || "Porteur ?")} × ${esc(get(r.entreprise)?.nom || "entreprise ?")}</b>
+  return `${st ? `<div class="alert info" style="margin:0 0 12px"><div style="flex:1">Étape <b>${esc(st)}</b> seulement. Les opportunités sans action récente sont bordées de rouge.</div><a class="btn sm" href="#/opportunites?k=1">Toutes les étapes</a></div>` : ""}<div class="kanban${st ? " one" : ""}" style="--n:${cols.length}">${cols.map(s => { const l = rows.filter(r => r.etape === s.v).map(r => ({ r, ia:inact(r) })).sort((a, b) => (b.ia.inactif - a.ia.inactif) || (b.ia.jours - a.ia.jours)); return `<section class="kcol" data-drop="${esc(s.v)}" style="--c:${s.c}"><header><b>${esc(s.v)}</b><span>${l.length} · ${eur(l.reduce((x, y) => x + (+y.r.montant || 0), 0))}</span></header><div class="kcards">
+    ${l.map(({ r, ia }) => `<div class="kcard${ia.inactif ? " inactive" : ""}" draggable="true" data-drag="${r.id}" data-href="#/r/${r.id}" style="--c:${s.c}"><b title="${esc((get(r.porteur)?.nom || "Porteur ?") + " × " + (get(r.entreprise)?.nom || "entreprise ?"))}">${esc(get(r.porteur)?.nom || "Porteur ?")} × ${esc(get(r.entreprise)?.nom || "entreprise ?")}</b>
       <div class="meta"><span class="num">${eur(r.montant || 0)}${r.type ? " · " + esc(r.type) : ""}</span>${r.relance ? `<span class="${r.relance < t ? "late" : ""}">Relance ${dfr(r.relance)}</span>` : ""}</div>
       ${ia.inactif ? `<div class="kina">${ia.motif === "relance" ? `Relance dépassée de ${ia.jours} j` : `Sans action depuis ${ia.jours} j`}</div>` : ""}</div>`).join("")}</div></section>`; }).join("")}</div>
   <p class="tiny">Glissez une carte d'une colonne à l'autre pour changer l'étape (sur ordinateur). Les opportunités perdues ou en pause sont dans la vue « Perdues ou en pause ».</p>`;
@@ -1937,7 +1973,7 @@ function vContreparties() {
   const card = x => `<div class="lcard" data-cpedit="${x.key}"><span class="oico" style="--c:${CP_ST[x.st]};width:34px;height:34px">${svg("cp", 2)}</span><div class="t"><b>${esc(x.l.type || "Contrepartie")} · ${esc(x.c.numero || "")}</b><span>${esc([rname(get(x.c.entreprise)), x.l.datePrevue ? "prévue le " + dfr(x.l.datePrevue) : ""].filter(Boolean).join(" · "))}</span><span>${prv(x)}${x.l.preuveRecue ? " · reçue" : ""}</span></div><div class="r">${pill(x.st, CP_ST[x.st])}</div></div>`;
   const pg = preuvesAPurger(all("contrat"), t);
   return `<div class="lhead"><div class="t"><span class="lbl">Contrats</span><h1>Contreparties<span class="cnt">${nb(rows.length)}</span></h1></div>
-    ${tel ? "" : `<label class="btn" style="gap:6px">Regrouper <select data-cpgroup="1" style="border:0;background:transparent;color:inherit;font:inherit"><option value="">non</option><option value="contrat"${g === "contrat" ? " selected" : ""}>par contrat</option><option value="entreprise"${g === "entreprise" ? " selected" : ""}>par entreprise</option></select></label>`}
+    ${tel ? "" : `<label class="btn" style="gap:6px">Regrouper : <select data-cpgroup="1" aria-label="Regrouper" style="border:0;background:transparent;color:inherit;font:inherit"><option value="">aucun</option><option value="contrat"${g === "contrat" ? " selected" : ""}>par contrat</option><option value="entreprise"${g === "entreprise" ? " selected" : ""}>par entreprise</option></select></label>`}
     ${!tel && BK.can ? `<button class="btn" data-pvpass="1">Compresser les preuves</button>` : ""}</div>
   <div class="vtabs" role="tablist" aria-label="Vues">${CP_VIEWS.map(([l, f], i) => `<button data-cpv="${i}" aria-pressed="${i === vi}">${l} <span class="tiny">${all_.filter(f).length}</span></button>`).join("")}</div>
   ${pvAlert("cp")}
@@ -1985,7 +2021,7 @@ function vBilan(id) {
   const cps = (c.contreparties || []).map((l, i) => ({ l, i, st:cpStatut(l, today()) })), liv = cps.filter(x => x.l.livre);
   return `<div class="noprint lhead"><div class="t"><span class="lbl">Bilan du sponsor</span><h1>${esc(c.numero || rname(c))}</h1></div><a class="btn" href="#/r/${c.id}">Retour au contrat</a><button class="btn pri" data-print="1">Imprimer ou enregistrer en PDF</button></div>
   <p class="noprint small muted">Version provisoire, en attendant le modèle de bilan du Marketing (fin janvier 2027). Dans la fenêtre d'impression, choisissez « Enregistrer au format PDF ».</p>
-  <article class="bilan" id="bilan"><header><b class="bl-logo">Partenarium</b><div><h1>Bilan des contreparties</h1><p>${esc(c.numero || "")} · ${esc(c.type || "")}</p></div></header>
+  <article class="bilan" id="bilan"><header><img class="prlogo" src="icons/a1-logo-impression-4c.svg" alt="partenarium" width="190" height="50"><div><h1>Bilan des contreparties</h1><p>${esc(c.numero || "")} · ${esc(c.type || "")}</p></div></header>
     <table class="bl-kv"><tr><th>Porteur</th><td>${esc(rname(get(c.porteur)) || "")}</td><th>Partenaire</th><td>${esc(rname(get(c.entreprise)) || "")}</td></tr><tr><th>Période</th><td>${dfr(c.debut) || "?"} au ${dfr(c.fin) || "?"}</td><th>Établi le</th><td>${dfr(today())}</td></tr><tr><th>Contreparties livrées</th><td>${liv.length} sur ${cps.length}</td><th>Valeur des contreparties livrées</th><td>${eur(liv.reduce((s, x) => s + (+x.l.valeur || 0), 0))}</td></tr></table>
     <h2>Contreparties</h2>
     <table class="bl-t"><thead><tr><th>Contrepartie</th><th>Prévue</th><th>Livrée le</th><th>Preuve</th><th>Statut</th></tr></thead><tbody>${cps.map(x => `<tr><td><b>${esc(x.l.type || "Contrepartie")}${x.l.qte ? " ×" + nb(x.l.qte) : ""}</b>${x.l.desc ? `<br>${esc(x.l.desc)}` : ""}</td><td>${dfr(x.l.datePrevue)}</td><td>${dfr(x.l.dateLivraison)}</td><td>${esc(x.l.typePreuve || "")}${x.l.lienPreuve ? `<br><a href="${esc(x.l.lienPreuve)}">${esc(x.l.lienPreuve)}</a>` : ""}</td><td>${esc(x.st)}</td></tr>`).join("")}</tbody></table>
@@ -2048,7 +2084,8 @@ function vRecord(id) {
       <button class="iconbtn star ${fav ? "on" : ""}" data-fav="${id}" title="${fav ? "Retirer des favoris" : "Ajouter aux favoris (5 au plus, dans le bandeau)"}">${svg("star")}</button>
       ${newActions(r)}
       <button class="btn" data-edit="${id}">${svg("edit")}Modifier</button>
-      <button class="btn danger" data-del="${id}">${svg("trash")}Supprimer</button></div></div>
+      <button class="btn danger rdel" data-del="${id}">${svg("trash")}Supprimer</button>
+      <div class="pmore rmore"><button type="button" class="iconbtn" data-pmore="1" aria-haspopup="menu" aria-label="Autres actions" title="Autres actions">${svg("more")}</button><div class="pmenu" role="menu" hidden><button type="button" class="danger" data-del="${id}">${svg("trash")}Supprimer</button></div></div></div></div>
     <div class="hl">${highlights(r).map(([k, v]) => `<div><span class="k">${esc(k)}</span> <span class="v">${v}</span></div>`).join("")}</div></div>
   ${pathHtml(r)}
   ${alertsFor(r)}
@@ -2098,6 +2135,7 @@ function pathHtml(r) {
 }
 function alertsFor(r) {
   const out = [], t = today();
+  if (r.o === "contrat" && r.consignesAVerifier) out.push(["var(--warn)", ctSansModeles(r) ? `<b>Consignes à vérifier.</b> Le contrat est passé à « ${ENVOI} » sur un appareil sans les modèles de contrats : vérifiez les consignes du modèle sur un appareil qui les a (le PC).` : `<b>Consignes à vérifier.</b> Le contrat est passé à « ${ENVOI} » sur un appareil sans les modèles de contrats. <button class="btn sm" data-consverif="${esc(r.id)}">Vérifier les consignes</button>`]);
   if ((r.o === "entreprise" || r.o === "contact" || r.o === "porteur") && r.opposition) out.push(["var(--red)", `<b>Opposition à la prospection.</b> Ne plus contacter à des fins de prospection${r.oppositionDate ? ` (depuis le ${dfr(r.oppositionDate)})` : ""}.`]);
   if (r.o === "entreprise" && nafExclu(r.codeNaf)) out.push(["var(--red)", `<b>Code NAF ${esc(nafNorm(r.codeNaf))} (${esc(nafExclu(r.codeNaf))}) :</b> secteur exclu (loi Évin, jeux d'argent). Pas de partenariat sportif possible ; à vérifier si l'activité réelle est différente.`]);
   { const ia = inact(r), st = r.o === "opp" ? r.etape : r.relation; if (ia.inactif) out.push(["var(--danger)", ia.motif === "relance" ? `<b>Relance dépassée de ${ia.jours} jour${ia.jours > 1 ? "s" : ""}</b> (prévue le ${dfr(r.relance)}). Relancez, puis notez-le ou reportez la date de relance.` : `<b>Sans action depuis ${ia.jours} jours</b> à l'étape « ${esc(st)} » (alerte à ${INACT()[r.o][st]} jours). Ajoutez une note, une tâche datée ou changez l'étape.`]); }
@@ -2217,12 +2255,12 @@ function activityPanel(r) {
 }
 
 /* ═════════ RAPPORTS ═════════ */
-const REPORTS = [["pipeline", "Cycle de vente par étape"], ["ca", "CA signé par mois"], ["objectifs", "Objectifs des porteurs"], ["mois", "Signé par mois"], ["secteurs", "Opportunités par secteur"], ["revenus", "Revenus Partenarium"], ["presentations", "Registre des présentations (droit de suite)"], ["contreparties", "Contreparties à livrer"], ["pertes", "Raisons des pertes"], ["entretiens", "Entretiens"], ["origines", "Origine des contacts"], ["bassins", "Porteurs et entreprises par bassin"]];
+const REPORTS = [["pipeline", "Cycle de vente par étape"], ["ca", "Revenus signés par mois"], ["objectifs", "Objectifs des porteurs"], ["mois", "Signé par mois"], ["secteurs", "Opportunités par secteur"], ["revenus", "Revenus Partenarium"], ["presentations", "Registre des présentations (droit de suite)"], ["contreparties", "Contreparties à livrer"], ["pertes", "Raisons des pertes"], ["entretiens", "Entretiens"], ["origines", "Origine des contacts"], ["bassins", "Porteurs et entreprises par bassin"]];
 let REP_DATA = null;
 function vReports(id) {
   id = id || S.ui.report; S.ui.report = id;
   const rep = buildReport(id); REP_DATA = rep;
-  return `<div class="lhead"><div class="t"><div><div class="lbl">Rapports</div><h1>${esc(rep.title)}</h1></div></div>${rep.rows ? `<button class="btn" data-repcsv="1">${svg("download")}CSV</button>` : ""}${rep.copy ? `<button class="btn pri" data-repcopy="1">Copier le texte du mail</button>` : ""}</div>
+  return `<div class="rc-print rp-print"><img class="prlogo" src="icons/a1-logo-impression-4c.svg" alt="partenarium" width="190" height="50"><span>Rapport · ${esc(rep.title)} · ${dfr(today())}</span></div><div class="lhead"><div class="t"><div><div class="lbl">Rapports</div><h1>${esc(rep.title)}</h1></div></div>${rep.rows ? `<button class="btn" data-repcsv="1">${svg("download")}CSV</button>` : ""}${rep.copy ? `<button class="btn pri" data-repcopy="1">Copier le texte du mail</button>` : ""}</div>
   <div class="rep"><nav class="replist card" style="padding:6px">${REPORTS.map(([k, l]) => `<a href="#/rapports/${k}" aria-current="${k === id}">${l}</a>`).join("")}</nav>
   <div>${rep.filters || ""}<div class="card"><div class="cb">${rep.html}</div></div>${rep.note ? `<p class="tiny">${rep.note}</p>` : ""}</div></div>`;
 }
@@ -2233,14 +2271,14 @@ function caChart(ms, y, obj) {
   const pts = ms.map((x, i) => `${X(i).toFixed(1)},${Y(x.cum).toFixed(1)}`), gpts = ms.map((x, i) => `${X(i).toFixed(1)},${Y(x.goal).toFixed(1)}`);
   const ticks = [0, .25, .5, .75, 1].map(f => max / 1.08 * f);
   const mon = i => new Date(+y, i, 1).toLocaleDateString("fr-FR", { month:"short" }).replace(".", "");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="CA signé cumulé ${y} et objectif">
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenus signés cumulés ${y} et objectif">
     ${ticks.map(v => `<line class="ax" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${keur(v)}</text>`).join("")}
     ${ms.map((x, i) => `<text x="${X(i).toFixed(1)}" y="${H - 10}" text-anchor="middle">${mon(i)}</text>`).join("")}
     <polygon class="area" points="${X(0).toFixed(1)},${Y(0)} ${pts.join(" ")} ${X(11).toFixed(1)},${Y(0)}"/>
     ${obj ? `<polyline class="goal" points="${gpts.join(" ")}"/>` : ""}
     <polyline class="ca" points="${pts.join(" ")}"/>
     ${ms.map((x, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(x.cum).toFixed(1)}" r="4"><title>${mon(i)} : ${eur(x.cum)} cumulés</title></circle>`).join("")}
-  </svg><div class="chart-leg small"><span><i class="lg-ca"></i>CA signé cumulé</span>${obj ? `<span><i class="lg-goal"></i>Objectif (${eur(obj)} par an)</span>` : ""}</div>`;
+  </svg><div class="chart-leg small"><span><i class="lg-ca"></i>Revenus signés cumulés</span>${obj ? `<span><i class="lg-goal"></i>Objectif (${eur(obj)} par an)</span>` : ""}</div>`;
 }
 function tableHtml(head, rows, numCols = []) {
   if (!rows.length) return `<div class="empty">Aucune donnée.</div>`;
@@ -2261,8 +2299,8 @@ function buildReport(id) {
     let cum = 0;
     const ms = Array.from({ length:12 }, (_, i) => { const k = `${y}-${pad(i + 1)}`, l = cts.filter(c => (c.signature || c.debut).startsWith(k)), m = l.reduce((s, c) => s + cc(c).due, 0); cum += m; return { k, m, cum, n:l.length, goal:obj / 12 * (i + 1) }; });
     return { title:`${title} (${y})`, filters:`<div class="lhead"><label class="small muted">Année <select class="inp" data-repyear="1" style="width:auto;display:inline-block">${years.map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select></label></div>`,
-      html:caChart(ms, y, obj) + tableHtml(["Mois", "CA signé HT", "Cumul", "Objectif cumulé", "Contrats"], ms.map(x => ({ cells:[new Date(+y, +x.k.slice(5) - 1, 1).toLocaleDateString("fr-FR", { month:"long" }), eur(x.m), eur(x.cum), eur(x.goal), nb(x.n)] })), [1, 2, 3, 4]),
-      rows:[["Mois", "CA signé HT", "Cumul", "Objectif cumulé", "Contrats"], ...ms.map(x => [x.k, Math.round(x.m), Math.round(x.cum), Math.round(x.goal), x.n])],
+      html:caChart(ms, y, obj) + tableHtml(["Mois", "Revenus signés HT", "Cumul", "Objectif cumulé", "Contrats"], ms.map(x => ({ cells:[new Date(+y, +x.k.slice(5) - 1, 1).toLocaleDateString("fr-FR", { month:"long" }), eur(x.m), eur(x.cum), eur(x.goal), nb(x.n)] })), [1, 2, 3, 4]),
+      rows:[["Mois", "Revenus signés HT", "Cumul", "Objectif cumulé", "Contrats"], ...ms.map(x => [x.k, Math.round(x.m), Math.round(x.cum), Math.round(x.goal), x.n])],
       note:`Revenu Partenarium des contrats signés (commissions, packs, forfaits), au mois de la signature. Objectif annuel ${eur(obj)} (Réglages), réparti en douzièmes cumulés.` };
   }
   if (id === "mois") {
@@ -2498,6 +2536,8 @@ function submitForm() {
   if (o === "contrat" && r.statut === ENVOI && (isNew || get(id)?.statut !== ENVOI) && !consignesFaites({ ...get(id), ...r })) {
     r.statut = isNew ? "Brouillon" : get(id).statut; putItem(id, r); closeModal(); render(); askConsignes(id); return;
   }
+  if (o === "contrat" && r.statut === ENVOI && (isNew || get(id)?.statut !== ENVOI) && ctSansModeles({ ...get(id), ...r })) { r.consignesAVerifier = true; setTimeout(() => toast(NONVERIF), 1500); }
+  if (o === "contrat" && FORM.id && get(id)?.consignesAVerifier && r.consignesAVerifier === undefined) r.consignesAVerifier = true;
   putItem(id, r); closeModal(); toast(isNew ? `${OBJ[o].l} créé${["entreprise", "opportunité", "activité"].includes(OBJ[o].l.toLowerCase()) ? "e" : ""}.` : "Modifications enregistrées.");
   if (isNew && o !== "act") location.hash = "#/r/" + id; else render();
 }
@@ -2524,6 +2564,10 @@ const LOSS_K = { opp:"raisonPerte", porteur:"motifPerte" };
 /* Consignes des notes d'usage du modèle, à cocher avant « Envoyé pour signature » (demande du service Juridique, 13.1) */
 const ENVOI = "Envoyé pour signature";
 const ctConsignes = c => { const code = ctCode(c), f = code && CT.rec?.files?.[code]; return f && Array.isArray(f.notes) ? f.notes.filter(Boolean) : []; };
+/* Appareil sans les modèles (téléphone pas encore synchronisé) : pas de liste possible ; le passage à « Envoyé pour signature » reste permis,
+   avec l'avertissement « Consignes non vérifiées sur cet appareil » et la mention « consignes à vérifier » sur le contrat (Juridique, section 15, v2.3.1) */
+const ctSansModeles = c => { const code = ctCode(c); return !!code && !CT.rec?.files?.[code]; };
+const NONVERIF = "Consignes non vérifiées sur cet appareil (modèles de contrats absents) : le contrat porte la mention « consignes à vérifier » jusqu'au passage par la liste sur un appareil qui a les modèles.";
 const consignesFaites = c => !ctConsignes(c).length || (c.consignesOk && c.consignesOk.genere === (c.genereLe || "") && c.consignesOk.n === ctConsignes(c).length);
 function askConsignes(id) {
   const c = get(id), ns = ctConsignes(c);
@@ -2540,6 +2584,7 @@ function setPath(id, k, v, motif) {
   const lk = LOSS_K[r.o];
   if (lk && v === "Perdu" && !motif) { askLoss(id, k); return; }        // motif de perte obligatoire
   const upd = { ...r, [k]: v }; if (lk && motif) upd[lk] = motif;
+  if (r.o === "contrat" && k === "statut" && v === ENVOI && motif !== "consignes" && ctSansModeles(r)) { upd.consignesAVerifier = true; setTimeout(() => toast(NONVERIF), 1500); }
   if (r.o === "opp") { upd.proba = stageOf(v).p; if (stageOf(v).won && !upd.cloture) upd.cloture = today(); }
   putItem(id, upd); toast(`Étape : ${v}`);
   if (((r.o === "porteur" && v === "Échange réalisé") || (r.o === "opp" && v === "Rendez-vous réalisé")) && !entretiensFor(get(id)).some(e => e.statut === "terminé"))
@@ -3128,7 +3173,7 @@ function vEntretienRecap(r) {
     <button class="btn" data-eopen="${r.id}">${svg("edit")}Modifier</button><button class="btn" data-ecopy="${r.id}">Copier en texte</button><button class="btn" data-eprint="1">${svg("download")}Imprimer ou PDF</button><a class="btn pri" href="${esc(mailtoFor(r))}">${svg("mail")}Préparer l'e-mail au client</a>${sc.sponso !== undefined && sc.sponso !== null && sc.sponsoDet && GC()?.sponsorabilite?.restitution ? `<a class="btn" href="${esc(mailtoScore(r))}">${svg("mail")}Préparer l'e-mail du score</a>` : ""}<button class="btn danger" data-del="${r.id}">${svg("trash")}Supprimer</button></div>
   ${r.statut !== "terminé" ? `<div class="alert noprint" style="--c:var(--orange)"><div><b>Brouillon.</b> <a href="#/entretien/${r.id}">Reprendre l'entretien</a></div></div>` : ""}
   <article class="card recap"><div class="cb">
-    <div class="rc-print"><img src="icons/a1-icon-192.png" alt=""><b>Partenarium</b><span>Fiche récapitulative d'entretien</span></div>
+    <div class="rc-print"><img class="prlogo" src="icons/a1-logo-impression-4c.svg" alt="partenarium" width="190" height="50"><span>Fiche récapitulative d'entretien</span></div>
     <header class="rc-head"><div><h2>${d.compte?.o ? `<a href="#/r/${d.compte.id}">${esc(rname(d.compte))}</a>` : "-"}</h2><div class="small muted">${esc(gTitle(r))} · ${dfr(r.date)}${dur ? ` · ${dur} min` : ""}${r.opp && get(r.opp) ? ` · ${esc(rname(get(r.opp)))}` : ""}</div>
       <div class="small">${pers.map(p => `${esc(p.nom)}${p.fonction ? `, ${esc(p.fonction)}` : ""}${p.decideur ? " (décideur)" : ""}`).join(" · ") || "-"} · décideur présent : <b>${esc(rep.decideur || "-")}</b></div></div></header>
     <section class="rc-one"><h3>En une phrase</h3><p>${esc(d.reform)}</p>${rep.reformValidee ? `<span class="tiny">✓ validée par l'interlocuteur</span>` : `<span class="tiny">non validée</span>`}${rep.reformCorrections ? `<p class="small muted">Corrections : ${esc(rep.reformCorrections)}</p>` : ""}</section>
@@ -3392,9 +3437,10 @@ document.addEventListener("click", e => {
   if (d.print) { window.print(); return; }
   if (d.chif) { chifDialog(d.chif); return; }
   if (d.pimp) { palImport(d.pimp); return; }
-  if (d.resetInact) { S.cfg.inact = { opp:{}, porteur:{} }; save("cfg"); render(); toast("Délais d'inactivité par défaut rétablis."); return; }
-  if (d.l1sent) { lsSet(CONFIG.key + ":l1:" + d.l1sent, true); render(); toast("Registre du mois noté comme envoyé."); return; }
-  if (d.resetProba) { S.cfg.proba = { opp:{}, porteur:{} }; applyProba(); save("cfg"); render(); toast("Probabilités par défaut rétablies."); return; }
+  if (d.resetInact) { S.cfg.inact = { opp:{}, porteur:{} }; save("cfg"); cycleSave(); render(); toast("Délais d'inactivité par défaut rétablis."); return; }
+  if (d.consverif) { askConsignes(d.consverif); return; }
+  if (d.l1sent) { lsSet(CONFIG.key + ":l1:" + d.l1sent, true); cycleSave(d.l1sent); render(); toast("Registre du mois noté comme envoyé."); return; }
+  if (d.resetProba) { S.cfg.proba = { opp:{}, porteur:{} }; applyProba(); save("cfg"); cycleSave(); render(); toast("Probabilités par défaut rétablies."); return; }
   if (d.resetTax) { S.cfg.tax = { ...TAX }; save("cfg"); render(); toast("Taux par défaut rétablis."); return; }
   if (el.id === "exp") { exportData(); return; }
   if (d.bkchoose) { bkChoose(); return; }
@@ -3462,15 +3508,15 @@ document.addEventListener("input", e => {
   if (d.gpath && t.tagName !== "SELECT") { guidesSet(d.gpath, d.gnum ? (num(t.value) ?? 0) : t.value); return; }
   if (d.gopts) { guidesSet(d.gopts, t.value.split(";").map(x => x.trim()).filter(Boolean)); return; }
   if (d.cfg) { const v = num(t.value); if (v !== null) { cfgSet(d.cfg, v / (+d.m || 1)); save("cfg"); } return; }
-  if (d.inact) { const [o, st] = d.inact.split("|"), raw = t.value.trim(), v = raw === "" ? 0 : num(raw); if (v !== null && v >= 0 && v <= 365) { S.cfg.inact = S.cfg.inact || { opp:{}, porteur:{} }; S.cfg.inact[o] = S.cfg.inact[o] || {}; S.cfg.inact[o][st] = Math.round(v); save("cfg"); } return; }
-  if (d.proba) { const [o, st] = d.proba.split("|"), v = num(t.value); if (v !== null && v >= 0 && v <= 100) { S.cfg.proba = S.cfg.proba || {}; S.cfg.proba[o] = S.cfg.proba[o] || {}; S.cfg.proba[o][st] = v / 100; applyProba(); save("cfg"); } return; }
+  if (d.inact) { const [o, st] = d.inact.split("|"), raw = t.value.trim(), v = raw === "" ? 0 : num(raw); if (v !== null && v >= 0 && v <= 365) { S.cfg.inact = S.cfg.inact || { opp:{}, porteur:{} }; S.cfg.inact[o] = S.cfg.inact[o] || {}; S.cfg.inact[o][st] = Math.round(v); save("cfg"); cycleSave(); } return; }
+  if (d.proba) { const [o, st] = d.proba.split("|"), v = num(t.value); if (v !== null && v >= 0 && v <= 100) { S.cfg.proba = S.cfg.proba || {}; S.cfg.proba[o] = S.cfg.proba[o] || {}; S.cfg.proba[o][st] = v / 100; applyProba(); save("cfg"); cycleSave(); } return; }
 });
 document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id === "recform") { submitForm(); return; }
   if (e.target.id === "ctform") { ctSubmit(); return; }
   if (e.target.id === "chifform") { chifSubmit(e.target); return; }
-  if (e.target.id === "consform") { const f = e.target, boxes = [...f.querySelectorAll("[data-cons]")], left = boxes.filter(b => !b.checked).length; if (left) { $("#ferr").textContent = `Encore ${left} consigne${left > 1 ? "s" : ""} à cocher.`; return; } const c = get(f.dataset.id); putItem(c.id, { ...c, consignesOk:{ genere:c.genereLe || "", n:boxes.length, le:today() } }); closeModal(); setPath(c.id, "statut", ENVOI, "consignes"); return; }
+  if (e.target.id === "consform") { const f = e.target, boxes = [...f.querySelectorAll("[data-cons]")], left = boxes.filter(b => !b.checked).length; if (left) { $("#ferr").textContent = `Encore ${left} consigne${left > 1 ? "s" : ""} à cocher.`; return; } const c = get(f.dataset.id), { consignesAVerifier, ...c2 } = c; putItem(c.id, { ...c2, consignesOk:{ genere:c.genereLe || "", n:boxes.length, le:today() } }); closeModal(); if (c.statut === ENVOI) { render(); toast("Consignes vérifiées : la mention « consignes à vérifier » est levée."); } else setPath(c.id, "statut", ENVOI, "consignes"); return; }
   if (e.target.id === "lossform") { const f = e.target, m = f.elements.motif.value; if (!m) { $("#ferr").textContent = "Choisissez un motif."; return; } closeModal(); setPath(f.dataset.id, f.dataset.k, "Perdu", m); return; }
   if (e.target.id === "composer") {
     const f = e.target, sujet = f.elements.sujet.value.trim(); if (!sujet) { f.elements.sujet.focus(); return; }
@@ -3516,13 +3562,18 @@ document.addEventListener("keydown", e => {
   }
   const l = e.target.closest && e.target.closest("label.filebtn"); if (l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); l.querySelector("input[type=file]")?.click(); }
 });
+/* Palette : le survol de la souris déplace le choix (une seule ligne surlignée ; Entrée ouvre la ligne surlignée) */
+document.addEventListener("mousemove", e => {
+  const a = e.target.closest && e.target.closest("#sres a[data-si]"); if (!a || a.classList.contains("sel")) return;
+  const links = [...document.querySelectorAll("#sres a")]; SSEL = Math.max(0, links.indexOf(a)); links.forEach((x, i) => x.classList.toggle("sel", i === SSEL));
+});
 /* glisser-déposer du Kanban (ordinateur) */
 document.addEventListener("dragstart", e => { const c = e.target.closest && e.target.closest("[data-drag]"); if (c) { e.dataTransfer.setData("text/plain", c.dataset.drag); e.dataTransfer.effectAllowed = "move"; } });
 document.addEventListener("dragover", e => { const col = e.target.closest && e.target.closest("[data-drop]"); if (col) { e.preventDefault(); document.querySelectorAll(".kcol.over").forEach(x => x !== col && x.classList.remove("over")); col.classList.add("over"); } });
 document.addEventListener("dragleave", e => { const col = e.target.closest && e.target.closest("[data-drop]"); if (col && !col.contains(e.relatedTarget)) col.classList.remove("over"); });
 document.addEventListener("drop", e => { const col = e.target.closest && e.target.closest("[data-drop]"); if (!col) return; e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"); if (id) setPath(id, "etape", col.dataset.drop); });
 function newMenu() {
-  $("#modal").innerHTML = `<div class="dlg" style="max-width:460px"><header><h2>Créer</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db" style="padding:8px">${Object.keys(OBJ).filter(o => !OBJ[o].hidden).map(o => `<button class="newit" data-newpick="${o}">${svg(OBJ[o].ic)}<b>${OBJ[o].l}</b></button>`).join("")}</div></div>`;
+  $("#modal").innerHTML = `<div class="dlg" style="max-width:460px"><header><h2>Créer</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header><div class="db" style="padding:8px">${Object.keys(OBJ).filter(o => !OBJ[o].hidden).map(o => `<button class="newit" data-newpick="${o}">${svg(OBJ[o].ic)}<b>${OBJ[o].l}</b></button>`).join("")}<button class="newit" data-entnew="1">${svg("entretien")}<b>Entretien</b></button></div></div>`;
   $("#modal").hidden = false;
 }
 function afterRender() { if (ENT && route().p[0] === "entretien" && !route().p[2]) entChronoDom(); if (route().p[0] === "bilan") bilanThumbs(route().p[1]); else if (BL_URLS.length) { BL_URLS.forEach(u => URL.revokeObjectURL(u)); BL_URLS = []; } }
@@ -3602,7 +3653,7 @@ async function ctImport(file) {
   if (cf) { try { champs = JSON.parse(z.file(cf.n).asText()); } catch {} }
   if (manque.length) { ctReport("Archive refusée", [`Modèles manquants ou refusés : ${manque.join(", ")}. Rien n'a été importé ; la version actuelle est gardée.`, ...refus]); return; }
   const rec = cleanDeep({ version:(/(\d{4}-\d{2})/.exec(file.name) || [])[1] || "2026-11", stamp:Date.now(), importe:Date.now(), fichier:file.name, files, champs });
-  if (CT.rec) { CT.prec = CT.rec; await store.set("contrats-prec", CT.rec); }
+  if (CT.rec && !ctMemes(CT.rec, rec)) { CT.prec = CT.rec; await store.set("contrats-prec", CT.rec); } // réimport de la même version : la version précédente est gardée
   CT.rec = rec; await store.set("contrats", rec); lsSet(CONFIG.key + ":ctpush", rec.stamp); ctPointer(rec);
   ctReport("Modèles importés", [`${Object.keys(files).length} modèles de la version ${rec.version} importés (01 à 14), dictionnaire de ${Object.keys(champs).length} champs.`, ...refus, "Ils sont gardés sur cet appareil, envoyés dans votre dépôt privé à la prochaine synchronisation et copiés dans le dossier Drive des sauvegardes. Ils ne sont jamais publiés."]);
 }
@@ -3771,7 +3822,7 @@ function contratsCard() {
       : ptr ? `<p class="small" style="margin-top:0">Les modèles (version ${esc(ptr.version)}) ont été importés sur un autre appareil : ils arrivent à la prochaine synchronisation.</p>`
       : `<p class="small" style="margin-top:0">Les modèles de contrats ne sont pas dans le code public de l'application. Importez une fois l'archive privée <b>partenarium-contrats-v2026-11.zip</b> (dossier « 3_Pour_le_CRM » du kit juridique, rangé dans Google Drive).</p>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ${r ? "" : "pri"} filebtn" tabindex="0" role="button">${r ? "Réimporter" : "Importer les modèles"}<input type="file" id="ctimp" accept=".zip,application/zip" hidden></label>
-      ${r ? `<button class="btn" data-ctexp="1">${svg("download")}Exporter l'archive</button><button class="btn pri" data-ctcgv="1">Générer les conditions générales (01)</button>` : ""}${CT.prec ? `<button class="btn" data-ctprev="1">Revenir à la version précédente (${esc(CT.prec.version)})</button>` : ""}</div>
+      ${r ? `<button class="btn" data-ctexp="1">${svg("download")}Exporter l'archive</button><button class="btn pri" data-ctcgv="1">Générer les conditions générales (01)</button>` : ""}${CT.prec && !ctMemes(CT.prec, CT.rec) ? `<button class="btn" data-ctprev="1">Revenir à la version précédente (${esc(CT.prec.version)})</button>` : ""}</div>
     ${BK.can ? `<div class="kv" style="margin-top:12px"><span>Dossier des preuves</span><b>${PV.dir ? esc(PV.dirName) + " / année / n° du contrat" : "dossier non choisi"}</b></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" data-pvdir="1">${PV.dir ? "Changer de dossier" : "Choisir le dossier « Partenarium Preuves »"}</button>${PV.dir ? `<button class="btn sm" data-pvpass="1">Compresser les preuves</button>` : ""}</div>${pvAlert("reglages")}<div id="pvreport" style="margin-top:8px">${PV.dir ? pvReport() : `<p class="tiny">Créez d'abord le dossier « Partenarium Preuves » dans Google Drive, à l'intérieur du dossier synchronisé sur ce PC, puis choisissez-le ici. Ne le renommez ni ne le déplacez ensuite.</p>`}</div>` : ""}
     ${BK.can ? `<div class="kv" style="margin-top:12px"><span>Copie des contrats générés</span><b>${CT.dir ? esc(CT.dirName) + " / année" : "dossier non choisi"}</b></div><button class="btn sm" data-ctdir="1" style="margin-top:6px">${CT.dir ? "Changer de dossier" : "Choisir le dossier « Partenarium Contrats »"}</button>` : `<p class="tiny">Sur ce téléphone, le contrat généré est seulement téléchargé ; la copie dans Google Drive se fait depuis le PC (Edge).</p>`}
     <p class="tiny">Le contrat se génère depuis sa fiche (bouton « Générer le document »), ou depuis une opportunité au stade « Négociation ». Le fichier Word est téléchargé, copié dans le dossier choisi, puis relu avant signature. Les notes d'usage sont retirées ; leurs consignes s'affichent après la génération.</p></div></div>`;
@@ -4088,13 +4139,13 @@ async function copyText(txt) {
 function loadDemo() {
   if (Object.values(S.items).some(r => r.demo)) { toast("Les exemples sont déjà chargés."); return; }
   const t = today(), id = {}, mk = (k, r) => { id[k] = uid(); putItem(id[k], { ...r, id:id[k], demo:true }); };
-  mk("p1", { o:"porteur", nom:"HC Vallée de l'Arve (exemple)", type:"Association / club", discipline:"Hockey sur glace", niveau:"Régional", statutJur:"Association loi 1901", ville:"Cluses", mecenat:"Oui (intérêt général)", objectif:45000, budget:180000, ca:120000, subventions:0.35, membres:240, spectateurs:6000, abonnes:3100, relation:"Mandat signé", offre:"Partenaires+", abo:250, mandatDebut:addMonths(t, -2), mandatFin:addMonths(t, 10), exclusif:true, projet:"Financer la saison et le déplacement de l'équipe U17 en finale nationale.", objectifs:"Trouver 8 partenaires locaux ; rénover la signalétique de la patinoire.", inventaire:[{ type:"Logo sur tenue", desc:"Maillot domicile, épaule", qte:1, valeur:6000 }, { type:"Panneau / banderole", desc:"Bande de patinoire 4 m", qte:6, valeur:1500 }, { type:"Hospitalité / VIP", desc:"Loge 8 places", qte:10, valeur:400 }] });
-  mk("p2", { o:"porteur", nom:"Léa Martin - ski-alpinisme (exemple)", type:"Athlète", discipline:"Ski-alpinisme", niveau:"International", statutJur:"Entreprise individuelle", ville:"Sallanches", mecenat:"Non", objectif:25000, abonnes:18000, relation:"Mandat signé", offre:"Pack Lancement", prixPack:890, mandatDebut:addMonths(t, -1), mandatFin:addMonths(t, 11), objectifs:"Financer la saison de Coupe du monde.", inventaire:[{ type:"Logo sur tenue", desc:"Casque et combinaison", qte:1, valeur:8000 }, { type:"Intervention / conférence", desc:"Conférence en entreprise", qte:2, valeur:1500 }] });
-  mk("p3", { o:"porteur", nom:"Film « Les Aiguilles » (exemple)", type:"Réalisateur / film", discipline:"Documentaire montagne", statutJur:"Association loi 1901", ville:"Chamonix-Mont-Blanc", mecenat:"À vérifier", objectif:30000, relation:"Échange réalisé" });
-  mk("e1", { o:"entreprise", nom:"Décolletage Exemple SAS", secteur:"Décolletage / mécanique", taille:"PME (10 à 249)", effectif:85, ville:"Cluses", caHT:12000000, imposition:"is25", budgetSpon:15000, source:"Pappers", declencheur:"Recrutement de 20 techniciens", interets:["Marque employeur", "Ancrage territorial"] });
-  mk("e2", { o:"entreprise", nom:"Boulangerie des Aravis (exemple)", secteur:"Commerce", taille:"TPE (moins de 10 salariés)", effectif:6, ville:"Scionzier", caHT:650000, imposition:"is15", budgetSpon:2000, source:"Réseau personnel", interets:["Visibilité locale"] });
-  mk("e3", { o:"entreprise", nom:"Hôtel Les Cimes (exemple)", secteur:"Hôtellerie / restauration", taille:"PME (10 à 249)", effectif:22, ville:"Les Carroz", caHT:3200000, imposition:"ismix", benef:60000, source:"Salon / événement", interets:["Hospitalité / relations publiques", "Notoriété / image"] });
-  mk("e4", { o:"entreprise", nom:"Garage du Mont (exemple)", secteur:"Automobile", ville:"Marnaz", caHT:4500000, imposition:"is25", source:"LinkedIn", opposition:true, oppositionDate:addDays(t, -40) });
+  mk("p1", { o:"porteur", nom:"Handball Club des Remparts (exemple)", type:"Association / club", discipline:"Handball", niveau:"Régional", statutJur:"Association loi 1901", ville:"Avignon", bassin:"Grand Avignon", mecenat:"Oui (intérêt général)", objectif:45000, budget:180000, ca:120000, subventions:0.35, membres:240, spectateurs:6000, abonnes:3100, relation:"Mandat signé", offre:"Partenaires+", abo:250, mandatDebut:addMonths(t, -2), mandatFin:addMonths(t, 10), exclusif:true, projet:"Financer la saison et le déplacement de l'équipe U17 en finale nationale.", objectifs:"Trouver 8 partenaires locaux ; rénover la signalétique du gymnase.", inventaire:[{ type:"Logo sur tenue", desc:"Maillot domicile, épaule", qte:1, valeur:6000 }, { type:"Panneau / banderole", desc:"Banderole en bord de terrain 4 m", qte:6, valeur:1500 }, { type:"Hospitalité / VIP", desc:"Loge 8 places", qte:10, valeur:400 }] });
+  mk("p2", { o:"porteur", nom:"Léa Martin - trail (exemple)", type:"Athlète", discipline:"Trail", niveau:"International", statutJur:"Entreprise individuelle", ville:"Bédoin", bassin:"Ventoux-Comtat-Venaissin", mecenat:"Non", objectif:25000, abonnes:18000, relation:"Mandat signé", offre:"Pack Lancement", prixPack:890, mandatDebut:addMonths(t, -1), mandatFin:addMonths(t, 11), objectifs:"Financer la saison du circuit international de trail.", inventaire:[{ type:"Logo sur tenue", desc:"Maillot et casquette", qte:1, valeur:8000 }, { type:"Intervention / conférence", desc:"Conférence en entreprise", qte:2, valeur:1500 }] });
+  mk("p3", { o:"porteur", nom:"Film « Les Dentelles » (exemple)", type:"Réalisateur / film", discipline:"Documentaire escalade", statutJur:"Association loi 1901", ville:"Vaison-la-Romaine", bassin:"Vaison Ventoux", mecenat:"À vérifier", objectif:30000, relation:"Échange réalisé" });
+  mk("e1", { o:"entreprise", nom:"Conserverie Exemple SAS", secteur:"Agroalimentaire", taille:"PME (10 à 249)", effectif:85, ville:"Monteux", bassin:"Sorgues du Comtat", caHT:12000000, imposition:"is25", budgetSpon:15000, source:"Pappers", declencheur:"Recrutement de 20 techniciens", interets:["Marque employeur", "Ancrage territorial"] });
+  mk("e2", { o:"entreprise", nom:"Boulangerie du Comtat (exemple)", secteur:"Commerce", taille:"TPE (moins de 10 salariés)", effectif:6, ville:"Carpentras", bassin:"Ventoux-Comtat-Venaissin", caHT:650000, imposition:"is15", budgetSpon:2000, source:"Réseau personnel", interets:["Visibilité locale"] });
+  mk("e3", { o:"entreprise", nom:"Hôtel Les Remparts (exemple)", secteur:"Hôtellerie / restauration", taille:"PME (10 à 249)", effectif:22, ville:"Avignon", bassin:"Grand Avignon", caHT:3200000, imposition:"ismix", benef:60000, source:"Salon / événement", interets:["Hospitalité / relations publiques", "Notoriété / image"] });
+  mk("e4", { o:"entreprise", nom:"Garage du Luberon (exemple)", secteur:"Automobile", ville:"Cavaillon", bassin:"Luberon Monts de Vaucluse", caHT:4500000, imposition:"is25", source:"LinkedIn", opposition:true, oppositionDate:addDays(t, -40) });
   mk("c1", { o:"contact", prenom:"Paul", nom:"Durand (exemple)", compte:id.e1, fonction:"Directeur général", role:"Décideur", email:"p.durand@exemple.fr", tel:"06 00 00 00 01" });
   mk("c2", { o:"contact", prenom:"Sophie", nom:"Bernard (exemple)", compte:id.p1, fonction:"Présidente", role:"Signataire", email:"presidente@exemple.fr" });
   mk("c3", { o:"contact", prenom:"Marc", nom:"Petit (exemple)", compte:id.e3, fonction:"Gérant", role:"Décideur", email:"direction@exemple.fr", tel:"06 00 00 00 03" });
@@ -4107,10 +4158,10 @@ function loadDemo() {
   mk("o7", { o:"opp", porteur:id.p1, entreprise:id.e4, type:"Parrainage", etape:"Perdu", proba:0, montant:4000, raisonPerte:"Pas d'intérêt" });
   mk("k1", { o:"contrat", numero:"EXEMPLE-PAR-001", type:"Tripartite (délégation de paiement)", statut:"Actif", porteur:id.p1, entreprise:id.e1, opp:id.o1, signature:addDays(t, -18), debut:addDays(t, -15), fin:addMonths(t, 7), montant:12000, echeances:2, encaisse:1150, contreparties:[{ type:"Logo sur tenue", desc:"Maillot domicile", qte:1, valeur:6000, livre:true, datePrevue:addDays(t, -14), dateLivraison:addDays(t, -12), typePreuve:"Photo du support", preuveRecue:true }, { type:"Hospitalité / VIP", desc:"Loge", qte:4, valeur:400, livre:false, datePrevue:addDays(t, 4), typePreuve:"Attestation du porteur" }, { type:"Réseaux sociaux", desc:"Post de présentation", qte:3, valeur:300, livre:false, datePrevue:addDays(t, -2), typePreuve:"Publication en ligne" }] });
   mk("k2", { o:"contrat", numero:"EXEMPLE-MAN-001", type:"Mandat porteur", statut:"Actif", porteur:id.p1, signature:addMonths(t, -2), debut:addMonths(t, -2), fin:addMonths(t, 10), montant:3000, echeances:12, encaisse:500 });
-  mk("a1", { o:"act", type:"Tâche", sujet:"Envoyer le contrat tripartite à l'Hôtel Les Cimes", date:addDays(t, 1), statut:"À faire", priorite:"Haute", lie:id.o2 });
+  mk("a1", { o:"act", type:"Tâche", sujet:"Envoyer le contrat tripartite à l'Hôtel Les Remparts", date:addDays(t, 1), statut:"À faire", priorite:"Haute", lie:id.o2 });
   mk("a2", { o:"act", type:"Appel", sujet:"Appel découverte avec le gérant", date:addDays(t, -6), statut:"Fait", lie:id.o2, description:"Intéressé par la loge et une part en mécénat." });
   mk("a3", { o:"act", type:"Tâche", sujet:"Livrer les visuels du post de présentation", date:addDays(t, -2), statut:"À faire", lie:id.k1 });
-  mk("a4", { o:"act", type:"Rendez-vous", sujet:"Rendez-vous Boulangerie des Aravis", date:addDays(t, 3), statut:"À faire", lie:id.o3 });
+  mk("a4", { o:"act", type:"Rendez-vous", sujet:"Rendez-vous Boulangerie du Comtat", date:addDays(t, 3), statut:"À faire", lie:id.o3 });
   toast("Données d'exemple chargées."); location.hash = "#/";
 }
 
@@ -4158,7 +4209,7 @@ async function syncNow(manual, retry) {
     SYNC.needKey = "";
     const m = merge(S.items, R.items || {}, S.del, R.del || {}, fl);
     if (migrateAll(m.out)) { fl.remote = true; fl.local = true; }
-    if (fl.local) { S.items = m.out; S.del = m.del; save("items"); save("del"); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
+    if (fl.local) { S.items = m.out; S.del = m.del; save("items"); save("del"); cycleLoad(); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
     if (fl.remote || SYNC.dirty) { const doc = { v:1, updated:Date.now(), items:m.out, del:m.del }; await putRemote("crm.json", SK.key ? await chiffrer(doc, SK.key, SK.salt, SK.iter, crypto) : doc, rem.sha); if (SK.rekey) { SK.rekey = false; SK.prev = null; await skSave(); } }
     SYNC.dirty = false; SYNC.last = Date.now(); lsSet(CONFIG.key + ":lastsync", SYNC.last);
     try { await ctSync(); } catch {}                                            // modèles de contrats (fichier séparé, seulement quand la version change)
@@ -4216,6 +4267,7 @@ async function boot() {
   if (S.cfg.objectif === 16240) { S.cfg.objectif = 15840; save("cfg"); }   /* v1.4.1 : objectif 2027 du prévisionnel du 26/11/2026 (l'ancien défaut était 16 240 €) */
   applyProba();
   if (migrateAll(S.items)) { save("items"); SYNC.dirty = true; }
+  if (!cycleLoad() && !(vide2(S.cfg.inact) && vide2(S.cfg.proba))) cycleSave();   // v2.3.1 : réglages du cycle déjà personnalisés sur cet appareil, mis en commun
   const dr = lsGet(CONFIG.key + ":entdraft");                       // brouillon d'entretien non encore enregistré (fermeture brutale)
   if (dr && dr.id && S.items[dr.id] && (dr._saved || 0) > (S.items[dr.id].updated || 0)) { const { _saved, ...x } = dr; S.items[dr.id] = { ...x, updated:Date.now() }; save("items"); SYNC.dirty = true; }
   await bkInit(); await ctInit(); await pvInit(); await skInit();
