@@ -185,6 +185,12 @@ td.n,th.n{text-align:right}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:.5px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:0}
 .kv b{font-variant-numeric:tabular-nums}
+.factl{padding:10px 0;border-bottom:.5px solid var(--line)}.factl .kv{border:0;padding:0 0 2px}.factl .kv>b,#factcard .kv>b{white-space:nowrap;flex:none}
+.factdesc{margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--panel-2);font-size:13px;line-height:1.4;user-select:all;overflow-wrap:anywhere}
+.factact{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.factact label{display:flex;gap:6px;align-items:center}
+.cattab td,.cattab th{vertical-align:top}.cattab .inp{width:100%;min-width:0;padding:6px 8px;font-size:13px}.cattab textarea.inp{min-height:0;resize:vertical;line-height:1.35}.cattab td.p .inp{width:84px;text-align:right}.cattab th:nth-child(3){width:38%}.cattab td:first-child{white-space:nowrap}
+@media (max-width:760px){.cattab thead{display:none}.cattab tr{display:grid;grid-template-columns:1fr 1fr auto;gap:6px 10px;padding:12px 0;border-bottom:.5px solid var(--line)}.cattab td,.rel .cattab td{display:block;padding:0;border:0}
+.cattab td:nth-child(1){grid-column:1/3;grid-row:1}.cattab td:nth-child(6){grid-column:3;grid-row:1}.cattab td:nth-child(2),.cattab td:nth-child(3){grid-column:1/-1}.cattab td:nth-child(4){grid-column:1/3;text-align:left}.cattab td:nth-child(4) .inp{width:120px;text-align:left}.cattab td:nth-child(5){grid-column:3;align-self:center}.cattab td:nth-child(5)::before{content:"Modèle "}}
 /* ── Activité ── */
 .composer{display:flex;flex-direction:column;gap:8px}
 .composer .seg{display:flex}.composer .seg button{flex:1;padding:5px 4px;font-size:13px}
@@ -896,8 +902,143 @@ function ctrControls(x, code, tags) {
   const vides = [["agence_assureur", "assureur RC Pro"], ["agence_police", "n° de police RC Pro"], ["mediateur_conso", "médiateur de la consommation"]].filter(([k]) => tg.has(k) && !String((x.agence || {})[{ agence_assureur:"assureur", agence_police:"police", mediateur_conso:"mediateur" }[k]] || "").trim()).map(([, l]) => l);
   if (vides.length) avert.push(`Réglages › Agence à compléter : ${vides.join(", ")}.`);
   if (code === "06") { const sv = (c.contreparties || []).filter(l => l && (l.type || l.desc) && !(n0(l.valeur) > 0)); if (sv.length) avert.push(`${sv.length} contrepartie${sv.length > 1 ? "s" : ""} sans valeur (${sv.map(l => l.type || l.desc).join(", ")}) : le contrôle du plafond de 25 % du don est faussé. Indiquez la valeur de chaque contrepartie.`); }
+  if (x.cat) avert.push(...catControls(c, x));
   if (["05", "06"].includes(code) && ["À vérifier", "Probable (à confirmer)", ""].includes(p.mecenat || "")) avert.push(`Éligibilité au mécénat « ${p.mecenat || "non renseignée"} » : à vérifier (statuts, comptes, rescrit) avant signature.`);
   return { bloq:bloq.map(noDash), avert:avert.map(noDash) };
+}
+/* ═════════ CATALOGUE DES OFFRES (v2.4.0, cahier du service Finance et commercial, version 1.0 du 02/12/2026) ═════════
+   Les 19 articles d'Abby (créés le 30/11/2026) : mêmes références, désignations, descriptions et prix. Le CRM remplit les prix des contrats
+   à partir du catalogue et indique, pour chaque facture, l'article, le montant HT et la description à coller dans Abby. Fonctions pures, testées dans Node. */
+const CAT0 = [
+  { ref:"PACK-ESS", des:"Pack Lancement Essentiel", desc:"Audit du projet, dossier de partenariat et ciblage de 30 entreprises", prix:490, unite:"forfait", type:"Pack Lancement", offre:"Essentiel" },
+  { ref:"PACK-STD", des:"Pack Lancement Standard", desc:"Audit du projet, dossier de partenariat et ciblage de 50 entreprises", prix:890, unite:"forfait", type:"Pack Lancement", offre:"Standard" },
+  { ref:"PACK-PRE", des:"Pack Lancement Premium", desc:"Audit du projet, dossier de partenariat et ciblage de 80 entreprises", prix:1500, unite:"forfait", type:"Pack Lancement", offre:"Premium" },
+  { ref:"PPLUS-ESS", des:"Partenaires+ Essentiel", desc:"Abonnement mensuel, engagement de 6 mois", prix:150, unite:"mois", type:"Abonnement Partenaires+", offre:"Essentiel" },
+  { ref:"PPLUS-PRO", des:"Partenaires+ Pro", desc:"Abonnement mensuel, engagement de 6 mois", prix:250, unite:"mois", type:"Abonnement Partenaires+", offre:"Pro" },
+  { ref:"PPLUS-PRE", des:"Partenaires+ Premium", desc:"Abonnement mensuel, engagement de 6 mois", prix:400, unite:"mois", type:"Abonnement Partenaires+", offre:"Premium" },
+  { ref:"COM-SUC", des:"Commission de succès", desc:"Contrat de parrainage signé avec [entreprise], mandat n° [ ] : [montant] € x [taux] %", prix:null, unite:"forfait", auto:1 },
+  { ref:"COM-NAT", des:"Commission sur dotations en nature", desc:"10 % de la valeur des dotations du contrat [ ], mandat n° [ ]", prix:null, unite:"forfait", auto:1 },
+  { ref:"MEC-600", des:"Mission mécénat", desc:"Lettre de mission : convention de mécénat pour un don de 3 000 à 10 000 €", prix:600, unite:"forfait", auto:1, grille:"f1" },
+  { ref:"MEC-1200", des:"Mission mécénat", desc:"Lettre de mission : convention de mécénat pour un don de plus de 10 000 €", prix:1200, unite:"forfait", auto:1, grille:"f2" },
+  { ref:"DIAG", des:"Diagnostic sponsoring", desc:"Analyse de la politique de sponsoring de l'entreprise et recommandations", prix:1500, unite:"forfait", type:"Mission entreprise", offre:"E1 · Diagnostic sponsoring" },
+  { ref:"ACT-S", des:"Activation Saison", desc:"Activation d'un partenariat sportif sur une saison", prix:2500, unite:"forfait", type:"Mission entreprise", offre:"E2 · Activation Saison" },
+  { ref:"ACT-SP", des:"Activation Saison+", desc:"Activation renforcée d'un partenariat sportif sur une saison", prix:5000, unite:"forfait", type:"Mission entreprise", offre:"E2 · Activation Saison+" },
+  { ref:"BILAN", des:"Bilan sponsor", desc:"Bilan d'un partenariat au regard des objectifs fixés à la signature", prix:1500, unite:"forfait", type:"Mission entreprise", offre:"E3 · Bilan sponsor" },
+  { ref:"RECH", des:"Recherche de projets", desc:"Trois projets sportifs choisis pour vos objectifs, comparés sur la même grille", prix:1500, unite:"forfait", type:"Mandat annonceur", offre:"E4 · Recherche de projets" },
+  { ref:"CLUB-M", des:"Club d'entreprises, Membre", desc:"Adhésion annuelle", prix:1200, unite:"an", type:"Club d'entreprises", offre:"Membre" },
+  { ref:"CLUB-P", des:"Club d'entreprises, Partenaire", desc:"Adhésion annuelle", prix:2000, unite:"an", type:"Club d'entreprises", offre:"Partenaire" },
+  { ref:"CLUB-F", des:"Club d'entreprises, Fondateur", desc:"Adhésion annuelle", prix:3000, unite:"an", type:"Club d'entreprises", offre:"Fondateur" },
+  { ref:"HEURE", des:"Conseil", desc:"Heure de conseil", prix:60, unite:"heure" }];
+const CAT_REFS = CAT0.map(a => a.ref);
+const CAT_MODELE = { "Pack Lancement":"02", "Abonnement Partenaires+":"04", "Mission mécénat":"05", "Parrainage tripartite (délégation)":"07", "Ambassadeur / influence":"09", "Mission entreprise":"10", "Mandat annonceur":"11", "Club d'entreprises":"12" };
+const CAT_CHOIX = ["Pack Lancement", "Abonnement Partenaires+", "Mission entreprise", "Mandat annonceur", "Club d'entreprises"];   // types où l'offre se choisit dans le catalogue
+const PILOTE = { prix:490, remise:"Offre pilote (étude de cas autorisée)", max:5, fin:"2027-03-31", ref:"PACK-STD" };
+/* Échéances de paiement écrites dans les modèles 02, 05, 10 et 11 (une facture par tranche ; l'offre Basique d'Abby n'a pas de facture d'acompte) */
+const TRANCHES = { PACK:[[50, "à la commande"], [50, "à la livraison du dossier"]], MEC:[[50, "à la signature de la lettre de mission"], [50, "à la remise de la convention prête à signer"]],
+  DIAG:[[50, "à la commande"], [50, "à la restitution"]], "ACT-S":[[30, "à la commande"], [40, "à mi-saison"], [30, "au bilan"]], "ACT-SP":[[30, "à la commande"], [40, "à mi-saison"], [30, "au bilan"]],
+  BILAN:[[100, "à la restitution"]], RECH:[[50, "à la signature"], [50, "à la présentation des trois projets"]], CLUB:[[100, "au lancement du club"]] };
+/* Catalogue en vigueur : valeurs d'Abby, puis modifications de Bastien (Réglages › Catalogue des offres) ; prix du mécénat = forfaits de la grille */
+function catMerge(over, G) {
+  over = over || {};
+  return CAT0.map(a => { const o = over[a.ref] || {}, r = { ...a, actif:true };
+    ["des", "desc"].forEach(k => { if (typeof o[k] === "string" && o[k].trim()) r[k] = o[k].trim(); });
+    if (!a.auto && o.prix !== undefined && o.prix !== null && o.prix !== "" && isFinite(+o.prix)) r.prix = Math.max(0, +o.prix);
+    if (o.actif === false) r.actif = false;
+    if (a.grille && G) r.prix = G[a.grille] ?? a.prix;
+    return r; });
+}
+const catGet = (cat, ref) => (cat || []).find(a => a.ref === ref) || null;
+function catFromOffre(type, offre) {                    // anciens contrats : référence d'après le type et le niveau
+  if (type === "Pack Lancement" && offre === "Pilote") return { ref:"PACK-STD", offre:"Standard", pilote:true };
+  const a = CAT0.find(x => x.type === type && x.offre === offre);
+  return a ? { ref:a.ref, offre:a.offre, pilote:false } : null;
+}
+const catChoix = (cat, type, cur) => (cat || []).filter(a => a.type === type && (a.actif !== false || a.ref === cur));
+const mecRef = don => n0(don) > 10000 ? "MEC-1200" : "MEC-600";
+const statutSigne = c => ["Signé", "Actif", "Terminé"].includes((c || {}).statut);
+function grilleTxt(m, renouv, G) {                       // tranches réellement appliquées (une grille cumulée n'a pas un taux unique)
+  m = n0(m); const f = v => String(Math.round(v * 1000) / 10).replace(".", ","), k = renouv ? G.ren : 1, out = [];
+  if (m > 0) out.push(`${f(G.r1 * k)} % jusqu'à ${frMoney(Math.min(m, G.t1))} €`);
+  if (m > G.t1) out.push(`${f(G.r2 * k)} % de ${frMoney(G.t1)} à ${frMoney(Math.min(m, G.t2))} €`);
+  if (m > G.t2) out.push(`${f(G.r3 * k)} % au-delà de ${frMoney(G.t2)} €`);
+  const tr = Math.min(m, G.t1) * G.r1 + Math.max(0, Math.min(m, G.t2) - G.t1) * G.r2 + Math.max(0, m - G.t2) * G.r3;
+  return out.join(", ") + (renouv ? " (renouvellement, taux réduits de moitié)" : tr < G.min && m > 0 ? `, minimum de ${frMoney(G.min)} €` : "");
+}
+function splitPct(total, pcts) { let acc = 0; return pcts.map((p, i) => { const v = i === pcts.length - 1 ? r2(total - acc) : r2(total * p / 100); acc = r2(acc + v); return v; }); }
+/* Lignes à facturer d'un contrat. x = { cat, G, today, mandat, entreprise, porteur, viaAnn, club:{ lancement } }
+   Chaque ligne : key (stable, sert à la case « Facturé »), ref, des, montant HT, date d'exigibilité ("" = à un événement), quand, desc prête à copier. */
+function factLines(c, x) {
+  c = c || {}; x = x || {}; const cat = x.cat || catMerge({}, x.G), G = x.G, out = { lines:[], info:[], client:"", ref:"" }, num = c.numero ? `Contrat n° ${c.numero}` : "Contrat sans numéro";
+  const ent = x.entreprise?.nom || "[entreprise]", mnd = x.mandat?.numero || "[ ]", m = n0(c.montant), nat = n0(c.nature);
+  const type = OLD_CTYPE[c.type] || c.type || "", fin = s => noDash(`${s}. ${num}`.replace(/\.\. /g, ". "));
+  const tranches = (a, total, key, avec, extra) => { const tr = TRANCHES[key] || [[100, ""]], v = splitPct(total, tr.map(t => t[0])), base = avec ? splitPct(avec.base, tr.map(t => t[0])) : null;
+    tr.forEach(([p, q], i) => { const lab = tr.length === 1 ? "" : i === 0 ? `Facture d'acompte (${p} %, ${q})` : i === tr.length - 1 ? `Solde (${p} %, ${q}), déduction faite des factures précédentes` : `Deuxième facture (${p} %, ${q})`;
+      out.lines.push({ key:"t" + i, ref:a.ref, des:a.des, montant:v[i], date:i === 0 ? (c.signature || "") : "", quand:q, base:base ? base[i] : null, remise:base ? r2(base[i] - v[i]) : 0, desc:fin(a.desc + (extra ? `. ${extra}` : "") + (lab ? `. ${lab}` : "") + (avec ? `. Remise « ${PILOTE.remise} »` : "")) }); }); };
+  if (CAT_CHOIX.includes(type)) {
+    const a = catGet(cat, c.article) || null;
+    out.client = ["Mission entreprise", "Mandat annonceur", "Club d'entreprises"].includes(type) ? "entreprise" : "porteur";
+    if (!a) { out.info.push("Choisissez l'offre du catalogue sur le contrat (Modifier › Offre du catalogue)."); return out; }
+    out.ref = a.ref;
+    if (type === "Abonnement Partenaires+") {
+      if (!c.debut) { out.info.push("Date de début à renseigner : une facture par mois, d'avance, à partir du début."); return out; }
+      const t = x.today || "", last = [t.slice(0, 7), (c.fin || "9999").slice(0, 7)].sort()[0];
+      for (let i = 0; i < 60; i++) { const d = addMonths(c.debut, i), ym = d.slice(0, 7); if (i > 0 && ym > last) break;
+        out.lines.push({ key:"m" + ym, ref:a.ref, des:a.des, montant:m || a.prix, date:d, quand:"d'avance", desc:fin(`${a.desc} : ${moisLettres(ym)}`) }); }
+      out.info.push("Facturé chaque mois, d'avance (modèle 04) : la ligne du mois suivant apparaît le 1er.");
+      return out;
+    }
+    if (type === "Club d'entreprises") {
+      const l = x.club?.lancement;
+      if (!l) { out.info.push("Aucune facture avant le lancement du club : saisissez la date de lancement dans Réglages › Agence et Club (modèle 12, bon de commande sous condition)."); return out; }
+      tranches(a, m || a.prix, "CLUB"); out.lines[0].date = l; out.lines[0].desc = fin(`${a.desc}, 12 mois à compter du lancement du ${frDate(l)}`);
+      return out;
+    }
+    const k = type === "Pack Lancement" ? "PACK" : a.ref;
+    const pil = type === "Pack Lancement" && c.pilote && a.ref === PILOTE.ref;
+    tranches(a, pil ? (m || PILOTE.prix) : (m || a.prix), k, pil ? { base:a.prix } : null);
+    if (pil) out.info.push(`Offre pilote : article ${a.ref} à ${frMoney(a.prix)} € avec une remise de ${frMoney(r2(a.prix - (m || PILOTE.prix)))} € intitulée « ${PILOTE.remise} », soit ${frMoney(m || PILOTE.prix)} € HT au total.`);
+    return out;
+  }
+  if (type === "Mission mécénat") {
+    const don = m + nat; out.client = "porteur";
+    if (don < 3000) { out.info.push("Don inférieur à 3 000 € : pas de lettre de mission, donc rien à facturer."); return out; }
+    const a = catGet(cat, mecRef(don)); out.ref = a.ref;
+    tranches(a, forfaitMec(don, G), "MEC", null, `Don de ${frMoney(don)} €`);
+    return out;
+  }
+  if (type === "Parrainage tripartite (délégation)" || type === "Ambassadeur / influence") {
+    out.client = "porteur";
+    if (x.viaAnn) { out.info.push("Aucune commission : partenariat trouvé pour l'entreprise dans le cadre d'un mandat annonceur (règle anti-double rémunération)."); return out; }
+    const manual = c.commission !== undefined && c.commission !== null && c.commission !== "";
+    const k0 = commission(m, nat, !!c.renouv, G), cNum = manual ? n0(c.commission) : r2(k0.cNum), cNat = manual ? 0 : r2(k0.cNat);
+    const suc = catGet(cat, "COM-SUC"), natA = catGet(cat, "COM-NAT"), quoi = type === "Ambassadeur / influence" ? "Contrat d'ambassadeur signé avec" : "Contrat de parrainage signé avec";
+    let ech = (Array.isArray(c.echeancier) ? c.echeancier : []).filter(r => r && (r.date || r.montant) && r.nature !== "nature");
+    if (!ech.length) { const n = Math.min(12, Math.max(1, Math.round(+c.echeances || 1))), dur = c.debut && c.fin ? Math.max(0, moisEntre(c.debut, c.fin)) : 0; ech = Array.from({ length:n }, (_, i) => ({ date:c.debut ? addMonths(c.debut, Math.round(i * dur / n)) : "", montant:r2(m / n) })); }
+    const parts = echParts(ech, cNum), n = parts.length;
+    if (cNum > 0) parts.forEach((p, i) => out.lines.push({ key:"e" + i, ref:suc.ref, des:suc.des, montant:p.part_agence, date:p.date || "", quand:"à l'encaissement de l'échéance",
+      desc:fin(`${quoi} ${ent}, mandat n° ${mnd} : ${manual ? `commission de ${frMoney(cNum)} € (montant saisi sur le contrat)` : `commission sur ${frMoney(m)} € (${grilleTxt(m, !!c.renouv, G)})`}${n > 1 ? `, échéance ${i + 1} sur ${n}${p.date ? ` du ${frDate(p.date)}` : ""}` : ""}`) }));
+    if (cNat > 0) out.lines.push({ key:"nat", ref:natA.ref, des:natA.des, montant:cNat, date:c.debut || "", quand:"à la livraison des dotations",
+      desc:noDash(`${frMoney(G.nat * (c.renouv ? G.ren : 1) * 100)} % de la valeur des dotations en nature (${frMoney(nat)} €) du contrat n° ${c.numero || "[ ]"}, mandat n° ${mnd}`) });
+    out.info.push("Facture au nom du porteur : l'entreprise verse la part de l'Agence par délégation de paiement. Une facture par échéance, une fois l'échéance encaissée.");
+    return out;
+  }
+  if (type === "Mandat porteur") { out.info.push("Le mandat ne se facture pas : la commission se facture sur chaque contrat signé grâce à lui (07 ou 09)."); return out; }
+  if (type === "Parrainage bipartite" && n0(c.commission) > 0) { out.client = "entreprise"; out.lines.push({ key:"t0", ref:"", des:"Revenu saisi sur le contrat", montant:n0(c.commission), date:c.signature || "", quand:"", desc:fin("Prestation de l'Agence (montant saisi sur le contrat)") }); out.info.push("Aucun article du catalogue ne correspond : choisissez l'article dans Abby."); }
+  return out;
+}
+/* Lignes encore à facturer (non cochées « Facturé »), exigibles à la date du jour : rapport « À facturer » */
+function aFacturer(c, fl, t) { const f = (c && c.factures) || {}; return statutSigne(c) ? fl.lines.filter(l => !f[l.key] && (!l.date || l.date <= t)) : []; }
+/* Contrôles du catalogue pour la génération (avertissements, jamais bloquants) */
+function catControls(c, x) {
+  c = c || {}; const av = [], cat = x.cat || [], a = catGet(cat, c.article), m = n0(c.montant);
+  if (CAT_CHOIX.includes(c.type) && !a) av.push("Offre du catalogue non choisie : le prix et le niveau ne viennent pas du catalogue d'Abby.");
+  if (a && CAT_CHOIX.includes(c.type) && !(c.pilote && a.ref === PILOTE.ref) && m && a.prix !== null && Math.abs(m - a.prix) > 0.005) av.push(`Prix différent du catalogue : ${frMoney(m)} € au lieu de ${frMoney(a.prix)} € pour ${a.ref} (${a.des}). La facture dans Abby doit reprendre le prix du contrat.`);
+  if (c.pilote && a && a.ref === PILOTE.ref) {
+    if ((x.nbPilotes || 0) >= PILOTE.max) av.push(`Offre pilote : ${x.nbPilotes} contrats pilotes déjà signés, au-delà des ${PILOTE.max} prévus (dossier de référence, section 3).`);
+    const d = c.signature || x.today || ""; if (d > PILOTE.fin) av.push(`Offre pilote après le ${frDate(PILOTE.fin)} (date de signature ${frDate(d)}) : elle était réservée aux porteurs signés jusqu'au ${frDate(PILOTE.fin)}.`);
+    if (m && Math.abs(m - PILOTE.prix) > 0.005) av.push(`Offre pilote à ${frMoney(m)} € au lieu de ${frMoney(PILOTE.prix)} €.`);
+  }
+  return av.map(noDash);
 }
 /* Garde une seule lettre du modèle 14 : du titre « Lx - … » jusqu'au titre suivant (saut de page final retiré) */
 function keepLetter(xml, code) {
@@ -1200,14 +1341,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.3.2", // à garder identique à VERSION dans sw.js (partcrm-2.3.2)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.4.0", // à garder identique à VERSION dans sw.js (partcrm-2.4.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1219,6 +1360,14 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const NF = new Intl.NumberFormat("fr-FR", { maximumFractionDigits:0 });
 const nb = x => NF.format(Math.round(+x || 0)).replace(/[   ]/g, " ");
 const eur = x => nb(x) + " €";
+const NF2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits:2, maximumFractionDigits:2 });
+const eurc = x => { const v = r2(x); return Number.isInteger(v) ? eur(v) : NF2.format(v).replace(/[\u202f\u00a0]/g, "\u00a0") + " €"; };   // montants des factures, au centime
+/* Catalogue des offres en vigueur (enregistrement synchronisé « cfg-catalogue » : seules les modifications de Bastien y sont gardées) */
+const CATID = "cfg-catalogue";
+const CAT = () => catMerge(S.items[CATID]?.lignes, S.cfg.grid);
+const catUnit = a => a.unite === "mois" ? " par mois" : a.unite === "an" ? " par an" : a.unite === "heure" ? " de l'heure" : "";
+const catLab = a => `${a.ref} · ${a.des}${a.prix !== null ? ` · ${eur(a.prix)} HT${catUnit(a)}` : ""}`;
+const CATLAB = new Proxy({}, { get:(o, k) => { const a = typeof k === "string" ? catGet(CAT(), k) : null; return a ? `${a.ref} · ${a.des}` : undefined; } });
 const keur = x => Math.abs(x) >= 100000 ? (Math.round(x / 1000) + " k€") : eur(x);
 const pct = x => (Math.round((+x || 0) * 1000) / 10).toString().replace(".", ",") + " %";
 const num = s => { const v = parseFloat(String(s ?? "").replace(/[\s  €%]/g, "").replace(",", ".")); return isFinite(v) ? v : null; };
@@ -1281,6 +1430,7 @@ function migrateItem(r) {
   let ch = false;            /* v1.3.0 : secteurs du Vaucluse, origines, n° RNA séparé du SIREN */
   if (r.o === "contrat" && OLD_CTYPE[r.type]) { if (r.type === "Tripartite (loi Sapin)") r.notes = [r.notes, "Ancien type « Tripartite (loi Sapin) », supprimé le 26/11/2026 : mandat annonceur (11) puis contrat 08."].filter(Boolean).join("\n"); r.type = OLD_CTYPE[r.type]; ch = true; }   /* v1.4.0 : types des modèles 2026-11 */
   if (r.o === "contrat" && r.statut === "Envoyé") { r.statut = "Envoyé pour signature"; ch = true; }
+  if (r.o === "contrat" && CAT_CHOIX.includes(r.type) && !r.article && r.offre) { const k = catFromOffre(r.type, r.offre); if (k) { r.article = k.ref; r.offre = k.offre; if (k.pilote) r.pilote = true; ch = true; } }   /* v2.4.0 : catalogue des offres (« Pilote » devient Standard + offre pilote) */
   if (r.o === "entreprise" && OLD_SECTEUR[r.secteur]) { r.secteur = OLD_SECTEUR[r.secteur]; ch = true; }
   if ((r.o === "entreprise" || r.o === "porteur") && OLD_ORIGINE[r.source]) { r.source = OLD_ORIGINE[r.source]; ch = true; }
   if (r.o === "porteur" && !r.rna && /^W\d{9}$/i.test(String(r.siren || "").replace(/\s/g, ""))) { r.rna = String(r.siren).replace(/\s/g, "").toUpperCase(); r.siren = ""; ch = true; }
@@ -1465,7 +1615,9 @@ const F = {
   contrat:[
     { k:"numero", l:"N° de contrat", t:"text", s:"Contrat", help:"Laissé vide : numéro automatique (AAAA-TYP-NNN)", list:1 },
     { k:"type", l:"Type", t:"select", s:"Contrat", o:CTYPES.map(x => x.t), req:1, list:1, help:"Chaque type correspond à un modèle Word du kit juridique 2026-11 (01 à 14)." },
-    { k:"offre", l:"Niveau ou offre", t:"select", s:"Contrat", o:["Essentiel", "Standard", "Premium", "Pilote", "Pro", "E1 · Diagnostic sponsoring", "E2 · Activation Saison", "E2 · Activation Saison+", "E3 · Bilan sponsor", "E4 · Recherche de projets", "Membre", "Partenaire", "Fondateur"], show:r => ["Pack Lancement", "Abonnement Partenaires+", "Mission entreprise", "Mandat annonceur", "Club d'entreprises"].includes(r.type) },
+    { k:"offre", l:"Niveau ou offre", t:"select", s:"Contrat", o:["Essentiel", "Standard", "Premium", "Pilote", "Pro", "E1 · Diagnostic sponsoring", "E2 · Activation Saison", "E2 · Activation Saison+", "E3 · Bilan sponsor", "E4 · Recherche de projets", "Membre", "Partenaire", "Fondateur"], show:() => false },   /* depuis la 2.4.0 : rempli d'après l'offre du catalogue */
+    { k:"article", l:"Offre du catalogue", t:"select", s:"Contrat", o:CAT_REFS, oFn:r => catChoix(CAT(), r.type, r.article).map(a => [a.ref, catLab(a)]), lab:CATLAB, show:r => CAT_CHOIX.includes(r.type), help:"Niveau et prix repris du catalogue (Réglages › Catalogue des offres), identique aux articles d'Abby. Le prix reste modifiable." },
+    { k:"pilote", l:"Offre pilote (étude de cas autorisée)", t:"bool", s:"Contrat", show:r => r.type === "Pack Lancement" && r.article === PILOTE.ref, help:"Pack Standard à 490 € HT au lieu de 890 € : 5 porteurs au plus, signés jusqu'au 31/03/2027. Cocher aussi la case de l'offre pilote dans le bon de commande." },
     { k:"lettre", l:"Lettre", t:"select", s:"Contrat", o:LETTRES.map(l => l.split(" - ")[0]), lab:Object.fromEntries(LETTRES.map(l => [l.split(" - ")[0], l])), show:r => r.type === "Lettre" },
     { k:"contratLie", l:"Contrat concerné", t:"ref", ref:["contrat"], s:"Contrat", show:r => r.type === "Lettre", help:"La lettre reprend ses parties, son numéro et ses dates." },
     { k:"mandatLie", l:"Mandat lié", t:"ref", ref:["contrat"], s:"Contrat", show:r => ["Abonnement Partenaires+", "Parrainage tripartite (délégation)", "Parrainage bipartite", "Ambassadeur / influence"].includes(r.type), help:"Mandat porteur (03) ou mandat annonceur (11). Vide : le mandat en cours du porteur ou de l'entreprise est repris." },
@@ -2217,9 +2369,35 @@ function oppSide(r) {
     <p class="tiny" style="margin:8px 0 0">Coût net calculé avec la fiscalité de la fiche entreprise (${esc(REGIMES[ent?.imposition || "is25"])}${ent?.caHT ? `, CA ${eur(ent.caHT)}` : ", CA non renseigné"}). Simulation indicative.</p></div></div>
     ${(r.contreparties || []).length ? `<div class="card"><div class="ch"><h2>Contreparties proposées</h2></div><div class="cb">${cpChips(r.contreparties, false)}<div class="tiny" style="margin-top:8px">Valeur totale : ${eur(r.contreparties.reduce((s, l) => s + (+l.valeur || 0), 0))}</div></div></div>` : ""}`;
 }
+/* Bloc « À facturer dans Abby » (catalogue des offres, section 4) */
+function factCtx(r) { const x = ctCtx(r); return { cat:x.cat, G:S.cfg.grid, today:today(), mandat:x.mandat, entreprise:x.e, porteur:x.p, viaAnn:!!x.mandatAnn && (r.type === "Parrainage bipartite" || r.mandatLie === x.mandatAnn.id), club:AGC().club }; }
+function factCard(r) {
+  const fl = factLines(r, factCtx(r)); if (!fl.lines.length && !fl.info.length) return "";
+  const f = r.factures || {}, signe = statutSigne(r), cli = fl.client === "entreprise" ? get(r.entreprise) : fl.client === "porteur" ? get(r.porteur) : null;
+  const tot = fl.lines.reduce((s, l) => s + l.montant, 0), fait = fl.lines.filter(l => f[l.key]).reduce((s, l) => s + l.montant, 0);
+  return `<div class="card" id="factcard"><div class="ch"><h2>À facturer dans Abby</h2></div><div class="cb">
+    ${signe ? "" : `<p class="tiny" style="margin:0 0 8px">Aperçu : on facture une fois le contrat signé (statut « Signé »).</p>`}
+    ${cli ? `<div class="kv"><span>Facture au nom de</span><b>${esc(rname(cli))}</b></div>` : ""}
+    ${fl.info.map(i => `<p class="tiny" style="margin:6px 0">${esc(i)}</p>`).join("")}
+    ${fl.lines.map(l => `<div class="factl" data-fline="${esc(l.key)}">
+      <div class="kv"><span><b>${esc(l.ref ? l.ref + " · " + l.des : l.des)}</b></span><b class="num">${eurc(l.montant)} HT</b></div>
+      <div class="tiny">${l.date ? "Exigible le " + dfr(l.date) : "Exigible " + esc(l.quand || "à préciser")}${l.remise ? ` · article à ${eurc(l.base)}, remise ${eurc(l.remise)}` : ""}</div>
+      <div class="factdesc">${esc(l.desc)}</div>
+      <div class="factact"><button type="button" class="btn sm" data-fcopy="${esc(r.id)}|${esc(l.key)}">Copier la description</button>
+        <label class="small"><input type="checkbox" data-fdone="${esc(r.id)}|${esc(l.key)}" ${f[l.key] ? "checked" : ""} ${signe || f[l.key] ? "" : "disabled"}> Facturé${f[l.key] ? ` : n° ${esc(f[l.key].num || "?")} du ${dfr(f[l.key].date)}` : ""}</label></div></div>`).join("")}
+    ${fl.lines.length > 1 ? `<div class="kv" style="margin-top:8px"><span>Total · déjà facturé</span><b class="num">${eurc(tot)} · ${eurc(fait)}</b></div>` : ""}
+  </div></div>`;
+}
+function factAsk(id, key) {
+  $("#modal").innerHTML = `<form class="dlg" id="factform" data-id="${esc(id)}" data-k="${esc(key)}" style="max-width:440px" novalidate><header><h2>Facture faite dans Abby</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header>
+    <div class="db"><div class="fld" style="margin:12px 0"><label for="factnum">Numéro de la facture Abby</label><input id="factnum" name="num" autocomplete="off" placeholder="F-2027-0001"></div>
+    <div class="fld" style="margin:12px 0"><label for="factdate">Date de la facture</label><input id="factdate" type="date" name="date" value="${today()}"></div><div id="ferr" class="ferr"></div></div>
+    <footer><button type="button" class="btn" data-close="1">Annuler</button><button class="btn pri">Enregistrer</button></footer></form>`;
+  $("#modal").hidden = false; setTimeout(() => $("#factnum")?.focus(), 30);
+}
 function contratSide(r) {
   const k = cc(r), cp = r.contreparties || [];
-  return `<div class="card"><div class="ch"><h2>Contreparties (${k.livrees}/${k.nbCp} livrées)</h2></div><div class="cb">
+  return factCard(r) + `<div class="card"><div class="ch"><h2>Contreparties (${k.livrees}/${k.nbCp} livrées)</h2></div><div class="cb">
     ${cp.length ? `<div class="progress" style="margin-bottom:10px"><i style="width:${k.nbCp ? k.livrees / k.nbCp * 100 : 0}%;background:var(--green)"></i></div>${cp.map((l, i) => `<div class="item"><input type="checkbox" class="check" data-livre="${r.id}|${i}" ${l.livre ? "checked" : ""} title="Livrée" aria-label="Livrée"><div class="t" data-cpedit="${r.id}|${i}" style="cursor:pointer"><b>${esc(l.type || "Contrepartie")}${l.qte ? " ×" + nb(l.qte) : ""}</b><span>${esc([l.desc, l.datePrevue ? "prévue le " + dfr(l.datePrevue) : ""].filter(Boolean).join(" · "))}</span></div>${cpPill(l)}<span class="small num muted">${l.valeur ? eur(l.valeur) : ""}</span></div>`).join("")}<div class="tiny" style="margin-top:8px">Valeur totale : ${eur(k.valeur)}</div>` : `<div class="empty">Aucune contrepartie. Ajoutez-les avec « Modifier ».</div>`}</div></div>
   <div class="card"><div class="ch"><h2>Revenu et échéancier</h2></div><div class="cb">
     <div class="kv"><span>Revenu Partenarium HT</span><b>${eur(k.due)}</b></div><div class="kv"><span>Encaissé</span><b>${eur(k.encaisse)}</b></div><div class="kv"><span>Reste à encaisser</span><b style="color:${k.reste > 0 ? "var(--orange)" : "var(--green)"}">${eur(k.reste)}</b></div>
@@ -2255,7 +2433,7 @@ function activityPanel(r) {
 }
 
 /* ═════════ RAPPORTS ═════════ */
-const REPORTS = [["pipeline", "Cycle de vente par étape"], ["ca", "Revenus signés par mois"], ["objectifs", "Objectifs des porteurs"], ["mois", "Signé par mois"], ["secteurs", "Opportunités par secteur"], ["revenus", "Revenus Partenarium"], ["presentations", "Registre des présentations (droit de suite)"], ["contreparties", "Contreparties à livrer"], ["pertes", "Raisons des pertes"], ["entretiens", "Entretiens"], ["origines", "Origine des contacts"], ["bassins", "Porteurs et entreprises par bassin"]];
+const REPORTS = [["pipeline", "Cycle de vente par étape"], ["ca", "Revenus signés par mois"], ["objectifs", "Objectifs des porteurs"], ["mois", "Signé par mois"], ["secteurs", "Opportunités par secteur"], ["revenus", "Revenus Partenarium"], ["afacturer", "À facturer dans Abby"], ["presentations", "Registre des présentations (droit de suite)"], ["contreparties", "Contreparties à livrer"], ["pertes", "Raisons des pertes"], ["entretiens", "Entretiens"], ["origines", "Origine des contacts"], ["bassins", "Porteurs et entreprises par bassin"]];
 let REP_DATA = null;
 function vReports(id) {
   id = id || S.ui.report; S.ui.report = id;
@@ -2291,6 +2469,14 @@ function buildReport(id) {
     const rows = all("porteur").map(p => { const l = opps.filter(o => o.porteur === p.id), sig = signedFor(p), pond = l.filter(isOpen).reduce((s, o) => s + oc(o).pondere, 0), ob = +p.objectif || 0; return { p, sig, pond, ob, n:l.length }; }).sort((a, b) => b.sig - a.sig);
     return { title, html:tableHtml(["Porteur", "Objectif", "Signé", "Ventes probables", "Atteint", "Entreprises"], rows.map(x => ({ _href:"#/r/" + x.p.id, cells:[esc(x.p.nom), eur(x.ob), eur(x.sig), eur(x.pond), x.ob ? `<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end"><span class="progress" style="width:90px"><i style="width:${Math.min(100, x.sig / x.ob * 100)}%;background:var(--green)"></i></span>${pct(x.sig / x.ob)}</div>` : "-", nb(x.n)] })), [1, 2, 3, 4, 5]),
       rows:[["Porteur", "Objectif", "Signé", "Ventes probables", "Entreprises"], ...rows.map(x => [x.p.nom, x.ob, x.sig, Math.round(x.pond), x.n])] };
+  }
+  if (id === "afacturer") {
+    const rows = []; all("contrat").filter(statutSigne).forEach(c => { const fl = factLines(c, factCtx(c)); aFacturer(c, fl, t).forEach(l => rows.push({ c, l, cli:fl.client === "entreprise" ? get(c.entreprise) : fl.client === "porteur" ? get(c.porteur) : null })); });
+    rows.sort((a, b) => (a.l.date || "9").localeCompare(b.l.date || "9") || (a.c.numero || "").localeCompare(b.c.numero || ""));
+    const dat = rows.filter(x => x.l.date), ev = rows.filter(x => !x.l.date), s = l => l.reduce((a, x) => a + x.l.montant, 0);
+    return { title, html:`<p class="small" style="margin:0 0 10px">${dat.length} facture${dat.length > 1 ? "s" : ""} à faire maintenant (${eurc(s(dat))} HT)${ev.length ? ` · ${ev.length} à faire à une étape du contrat (${eurc(s(ev))} HT)` : ""}. Une fois la facture faite dans Abby, cochez « Facturé » sur la fiche du contrat.</p>` +
+      (rows.length ? tableHtml(["Contrat", "Facture au nom de", "Article", "Exigible", "Montant HT"], rows.map(x => ({ _href:"#/r/" + x.c.id, cells:[esc(x.c.numero || "sans numéro"), esc(x.cli ? rname(x.cli) : "-"), esc(x.l.ref ? x.l.ref + " · " + x.l.des : x.l.des), x.l.date ? dfr(x.l.date) : esc(x.l.quand || "à préciser"), eurc(x.l.montant)] })), [4]) : `<div class="empty">Rien à facturer pour l'instant.</div>`),
+      rows:[["Contrat", "Facture au nom de", "Article", "Désignation", "Exigible", "Montant HT", "Description"], ...rows.map(x => [x.c.numero || "", x.cli ? rname(x.cli) : "", x.l.ref, x.l.des, x.l.date || x.l.quand || "", x.l.montant, x.l.desc])] };
   }
   if (id === "ca") {
     const cts = all("contrat").filter(c => ["Signé", "Actif", "Terminé"].includes(c.statut) && (c.signature || c.debut));
@@ -2369,7 +2555,7 @@ function vPlus() {
 const SET_F = [["grid.t1", "Fin de la 1re tranche", "€", 1], ["grid.r1", "Taux 1re tranche", "%", 100], ["grid.t2", "Fin de la 2e tranche", "€", 1], ["grid.r2", "Taux 2e tranche", "%", 100], ["grid.r3", "Taux au-delà", "%", 100], ["grid.min", "Commission minimum", "€", 1], ["grid.nat", "Taux sur dotations en nature", "%", 100], ["grid.ren", "Renouvellement (part des taux)", "%", 100], ["grid.f1", "Forfait mécénat, don ≤ 10 000 €", "€", 1], ["grid.f2", "Forfait mécénat, don > 10 000 €", "€", 1], ["objectif", "Objectif annuel de revenus", "€", 1],
   ["tax.r1", "Mécénat : réduction", "%", 100], ["tax.r2", "Mécénat au-delà de 2 M€", "%", 100], ["tax.floor", "Plafond mécénat minimal", "€", 1], ["tax.caRatio", "Plafond mécénat (‰ du CA)", "‰", 1000], ["tax.ctr", "Contreparties de mécénat admises", "%", 100], ["tax.isn", "IS taux normal", "%", 100], ["tax.isr", "IS taux réduit PME", "%", 100], ["tax.iscap", "Plafond du taux réduit IS", "€", 1]];
 const cfgGet = p => p.split(".").reduce((o, k) => o?.[k], S.cfg), cfgSet = (p, v) => { const ks = p.split("."); let o = S.cfg; while (ks.length > 1) o = o[ks.shift()]; o[ks[0]] = v; };
-const SETSECS = [["apparence", "Apparence"], ["agence", "Agence et Club"], ["objectif", "Objectif et cycle de vente"], ["sauvegarde", "Sauvegarde et synchronisation"], ["guides", "Guides d'entretien"], ["contrats", "Contrats"], ["import", "Import et export"], ["donnees", "Données et RGPD"]];
+const SETSECS = [["apparence", "Apparence"], ["agence", "Agence et Club"], ["objectif", "Objectif et cycle de vente"], ["sauvegarde", "Sauvegarde et synchronisation"], ["guides", "Guides d'entretien"], ["contrats", "Contrats"], ["catalogue", "Catalogue des offres"], ["import", "Import et export"], ["donnees", "Données et RGPD"]];
 function vSettings() {
   const th = lsGet(CONFIG.key + ":theme") || "dark", n = Object.values(S.items).filter(r => OBJ[r.o]).length, demo = Object.values(S.items).filter(r => r.demo).length;
   const st = !GH.token ? "Jeton manquant" : SYNC.busy ? "Synchronisation…" : SYNC.err || (SYNC.last ? `Dernière synchro : ${new Date(SYNC.last).toLocaleString("fr-FR")}` : "Pas encore synchronisé");
@@ -2425,6 +2611,9 @@ function vSettings() {
   <section class="setsec" id="set-contrats"><h2 class="sth">Contrats</h2>
   ${contratsCard()}
   </section>
+  <section class="setsec" id="set-catalogue"><h2 class="sth">Catalogue des offres</h2>
+  ${catalogueCard()}
+  </section>
   <section class="setsec" id="set-import"><h2 class="sth">Import et export</h2>
   <div class="card"><div class="ch"><h2>Import CSV</h2></div><div class="cb">
         <div style="display:flex;gap:8px;flex-wrap:wrap"><select class="inp" id="csvobj" style="width:auto">${["entreprise", "porteur", "contact"].map(o => `<option value="${o}">${OBJ[o].lp}</option>`).join("")}</select><label class="btn filebtn" tabindex="0" role="button">Choisir un fichier CSV<input type="file" accept=".csv,text/csv" class="vh-file" id="csvfile" tabindex="-1"></label></div>
@@ -2469,7 +2658,8 @@ function inputHtml(f, v) {
     case "pct": return `<input ${n} inputmode="decimal" autocomplete="off" placeholder="%" value="${v === undefined || v === null || v === "" ? "" : String(Math.round(v * 1000) / 10).replace(".", ",")}">`;
     case "date": return `<input type="date" ${n} value="${esc(v || "")}">`;
     case "bool": return `<input type="checkbox" class="switch" ${n} ${v ? "checked" : ""}>`;
-    case "select": return `<select ${n}><option value="">-</option>${f.o.map(x => `<option value="${esc(x)}"${String(v) === String(x) ? " selected" : ""}>${esc(f.lab ? f.lab[x] || x : x)}</option>`).join("")}</select>`;
+    case "select": { const opts = f.oFn ? f.oFn(FORM?.r || {}) : f.o.map(x => [x, f.lab ? f.lab[x] || x : x]);
+      return `<select ${n}><option value="">-</option>${opts.map(([x, l]) => `<option value="${esc(x)}"${String(v) === String(x) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`; }
     case "multi": return `<div class="multi">${f.o.map(x => `<label><input type="checkbox" name="${f.k}" value="${esc(x)}" ${(v || []).includes(x) ? "checked" : ""}>${esc(x)}</label>`).join("")}</div>`;
     case "ref": return `<select ${n}>${refOptions(f, v)}</select>`;
     case "image": return `<div style="display:flex;gap:10px;align-items:center"><img id="pv-${f.k}" src="${esc(v || "")}" alt="" style="width:56px;height:56px;border-radius:10px;object-fit:contain;background:var(--logo-bg)" ${v ? "" : "hidden"}><label class="btn sm filebtn" tabindex="0" role="button">${v ? "Changer" : "Choisir une image"}<input type="file" accept="image/*" class="vh-file" data-img="${f.k}" tabindex="-1"></label>${v ? `<button type="button" class="btn sm danger" data-noimg="${f.k}">Retirer</button>` : ""}</div>`;
@@ -2527,6 +2717,8 @@ function submitForm() {
     if (old && old.etape !== r.etape && (r.proba === old.proba || r.proba === null)) r.proba = stageOf(r.etape).p;
     if (r.proba === null || r.proba === undefined) r.proba = stageOf(r.etape).p;
   }
+  if (o === "contrat") { const a = CAT_CHOIX.includes(r.type) ? catGet(CAT(), r.article) : null; if (!CAT_CHOIX.includes(r.type)) r.article = ""; if (a) r.offre = a.offre;
+    if (!(a && a.ref === PILOTE.ref)) r.pilote = false; if (a && (r.montant === null || r.montant === undefined || r.montant === "")) r.montant = r.pilote ? PILOTE.prix : a.prix; }
   if (o === "contrat" && !r.numero) r.numero = nextNumero(r);
   if (o === "contact" && r.opposition && !r.oppositionDate) r.oppositionDate = today();
   if ((o === "entreprise" || o === "porteur") && r.opposition && !r.oppositionDate) r.oppositionDate = today();
@@ -2540,6 +2732,16 @@ function submitForm() {
   if (o === "contrat" && FORM.id && get(id)?.consignesAVerifier && r.consignesAVerifier === undefined) r.consignesAVerifier = true;
   putItem(id, r); closeModal(); toast(isNew ? `${OBJ[o].l} créé${["entreprise", "opportunité", "activité"].includes(OBJ[o].l.toLowerCase()) ? "e" : ""}.` : "Modifications enregistrées.");
   if (isNew && o !== "act") location.hash = "#/r/" + id; else render();
+}
+/* Formulaire du contrat : l'offre du catalogue remplit le niveau et le prix (le prix reste modifiable) */
+function ctFormCat(name) {
+  const r = FORM.r, sel = $("#f-article"), mt = $("#f-montant"), setM = v => { r.montant = v; if (mt) mt.value = v === null || v === undefined ? "" : String(v).replace(".", ","); };
+  if (name === "type" && sel) { const opts = catChoix(CAT(), r.type, ""); if (!opts.some(a => a.ref === r.article)) { r.article = ""; r.pilote = false; const p = $("#f-pilote"); if (p) p.checked = false; }
+    sel.innerHTML = `<option value="">-</option>` + opts.map(a => `<option value="${esc(a.ref)}"${a.ref === r.article ? " selected" : ""}>${esc(catLab(a))}</option>`).join(""); return; }
+  const a = catGet(CAT(), r.article); if (!a) return;
+  if (a.ref !== PILOTE.ref && r.pilote) { r.pilote = false; const p = $("#f-pilote"); if (p) p.checked = false; }
+  r.offre = a.offre; const of = $("#f-offre"); if (of) of.value = a.offre;
+  setM(r.pilote && a.ref === PILOTE.ref ? PILOTE.prix : a.prix);
 }
 const NUM_CODES = Object.fromEntries(CTYPES.map(x => [x.t, x.pre]));
 function nextNumero(r) {
@@ -3340,6 +3542,8 @@ function vGuidesEdit() {
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.closest("#gs")) { openSearch(); return; }
+  if (t.closest("[data-catreset]")) { if (confirm("Rétablir les 19 articles tels que créés dans Abby le 30/11/2026 ? Vos modifications du catalogue seront perdues.")) { const r = S.items[CATID]; putItem(CATID, { id:CATID, o:"_catalogue", lignes:{}, created:r?.created }); toast("Catalogue rétabli."); render(); } return; }
+  { const fc = t.closest("[data-fcopy]"); if (fc) { const [id, key] = fc.dataset.fcopy.split("|"), r = get(id), l = r && factLines(r, factCtx(r)).lines.find(x => x.key === key); if (l) { navigator.clipboard.writeText(noDash(l.desc)).then(() => toast("Description copiée : collez-la dans Abby."), () => toast("Copie bloquée par le navigateur : sélectionnez le texte à la main.")); } return; } }
   { const pa = t.closest("[data-pact]"); if (pa) { e.preventDefault(); const a = PACT[+pa.dataset.pact]; closeSearch(); if (a) a[2](); return; } }
   if (t.closest("[data-sclose]") || t.id === "sov") { closeSearch(); return; }
   const sa = t.closest("#sov a"); if (sa) { e.preventDefault(); location.hash = sa.getAttribute("href"); closeSearch(); return; }
@@ -3485,9 +3689,12 @@ document.addEventListener("change", e => {
   if (ENT && d.eperspick !== undefined && t.matches("[data-eperspick]")) { const c = get(t.value); if (c) { (ENT.r.rep.interlocuteurs = ENT.r.rep.interlocuteurs || []).push({ nom:rname(c), fonction:c.fonction || "", contact:c.id, decideur:c.role === "Décideur" }); entTouch(); render(); } return; }
   if (ENT && d.epers && t.type === "checkbox") { const [j, k] = d.epers.split("|"); ENT.r.rep.interlocuteurs[+j][k] = t.checked; entTouch(); entLive(); return; }
   if (ENT && d.ek && (t.type === "checkbox" || t.tagName === "SELECT")) { ENT.r.rep[d.ek] = t.type === "checkbox" ? t.checked : t.value; entTouch(); if (["baseLegale", "secteurInterdit", "persona", "offre"].includes(d.ek)) { const y = scrollY; render(); scrollTo(0, y); } else entLive(); return; }
+  if (d.cat && t.type === "checkbox") { const [ref] = d.cat.split("|"); catSet(ref, "actif", t.checked); toast(t.checked ? "Article proposé dans les contrats." : "Article retiré des nouveaux contrats."); return; }
+  if (d.fdone) { const [id, key] = d.fdone.split("|"), r = get(id); if (!r) return; if (t.checked) { t.checked = false; factAsk(id, key); } else { const fa = { ...(r.factures || {}) }; delete fa[key]; putItem(id, { ...r, factures:fa }); toast("Ligne remise à facturer."); render(); } return; }
   if (t.id === "csvfile" && t.files[0]) { importCsv(t.files[0], $("#csvobj").value); t.value = ""; return; }
   if (FORM && t.closest("#recform")) { // affichage conditionnel des champs
-    collectForm(); if (FORM.o === "opp" && t.name === "etape") { FORM.r.proba = stageOf(t.value).p; const pi = $("#f-proba"); if (pi) pi.value = String(Math.round(FORM.r.proba * 1000) / 10).replace(".", ","); }
+    collectForm(); if (FORM.o === "contrat" && ["type", "article", "pilote"].includes(t.name)) ctFormCat(t.name);
+    if (FORM.o === "opp" && t.name === "etape") { FORM.r.proba = stageOf(t.value).p; const pi = $("#f-proba"); if (pi) pi.value = String(Math.round(FORM.r.proba * 1000) / 10).replace(".", ","); }
     document.querySelectorAll("#recform [data-fk]").forEach(div => { const f = fdef(FORM.o, div.dataset.fk); if (f.show) div.hidden = !f.show(FORM.r); });
   }
 });
@@ -3498,6 +3705,7 @@ document.addEventListener("input", e => {
   if (t.id === "sq") { searchRun(t.value); return; }
   if (d.agence) { const a = AGC(); a.agence[d.agence] = t.value; putItem("cfg-agence", a); return; }
   if (d.club) { const a = AGC(); a.club[d.club] = d.club === "seuil" ? num(t.value) : t.value; putItem("cfg-agence", a); return; }
+  if (d.cat && t.type !== "checkbox") { const [ref, k] = d.cat.split("|"); if (k === "prix") { const v = num(t.value); if (v !== null && v >= 0) catSet(ref, k, v); } else catSet(ref, k, t.value); return; }
   if (ENT && d.ek && t.type !== "checkbox" && t.tagName !== "SELECT") { const v = d.et === "num" ? num(t.value) : d.et === "pct" ? (num(t.value) === null ? null : num(t.value) / 100) : t.value; ENT.r.rep[d.ek] = v; entTouch(); entLive(); return; }
   if (ENT && d.ereform) { ENT.r.rep.reformulation = t.value; ENT.r.rep.reformAuto = false; entTouch(); return; }
   if (ENT && d.epers && t.type !== "checkbox") { const [j, k] = d.epers.split("|"); ENT.r.rep.interlocuteurs[+j][k] = t.value; entTouch(); entLive(); return; }
@@ -3517,6 +3725,7 @@ document.addEventListener("submit", e => {
   if (e.target.id === "ctform") { ctSubmit(); return; }
   if (e.target.id === "chifform") { chifSubmit(e.target); return; }
   if (e.target.id === "consform") { const f = e.target, boxes = [...f.querySelectorAll("[data-cons]")], left = boxes.filter(b => !b.checked).length; if (left) { $("#ferr").textContent = `Encore ${left} consigne${left > 1 ? "s" : ""} à cocher.`; return; } const c = get(f.dataset.id), { consignesAVerifier, ...c2 } = c; putItem(c.id, { ...c2, consignesOk:{ genere:c.genereLe || "", n:boxes.length, le:today() } }); closeModal(); if (c.statut === ENVOI) { render(); toast("Consignes vérifiées : la mention « consignes à vérifier » est levée."); } else setPath(c.id, "statut", ENVOI, "consignes"); return; }
+  if (e.target.id === "factform") { const f = e.target, r = get(f.dataset.id); if (r) { putItem(r.id, { ...r, factures:{ ...(r.factures || {}), [f.dataset.k]:{ num:f.elements.num.value.trim(), date:f.elements.date.value || today() } } }); } closeModal(); toast("Facture notée."); render(); return; }
   if (e.target.id === "lossform") { const f = e.target, m = f.elements.motif.value; if (!m) { $("#ferr").textContent = "Choisissez un motif."; return; } closeModal(); setPath(f.dataset.id, f.dataset.k, "Perdu", m); return; }
   if (e.target.id === "composer") {
     const f = e.target, sujet = f.elements.sujet.value.trim(); if (!sujet) { f.elements.sujet.focus(); return; }
@@ -3827,12 +4036,31 @@ function contratsCard() {
     ${BK.can ? `<div class="kv" style="margin-top:12px"><span>Copie des contrats générés</span><b>${CT.dir ? esc(CT.dirName) + " / année" : "dossier non choisi"}</b></div><button class="btn sm" data-ctdir="1" style="margin-top:6px">${CT.dir ? "Changer de dossier" : "Choisir le dossier « Partenarium Contrats »"}</button>` : `<p class="tiny">Sur ce téléphone, le contrat généré est seulement téléchargé ; la copie dans Google Drive se fait depuis le PC (Edge).</p>`}
     <p class="tiny">Le contrat se génère depuis sa fiche (bouton « Générer le document »), ou depuis une opportunité au stade « Négociation ». Le fichier Word est téléchargé, copié dans le dossier choisi, puis relu avant signature. Les notes d'usage sont retirées ; leurs consignes s'affichent après la génération.</p></div></div>`;
 }
+/* Réglages › Catalogue des offres : mêmes références, désignations, descriptions et prix que les articles d'Abby (synchronisé) */
+function catalogueCard() {
+  const cat = CAT(), lab = { "Pack Lancement":"02", "Abonnement Partenaires+":"04", "Mission entreprise":"10", "Mandat annonceur":"11", "Club d'entreprises":"12" };
+  const mod = a => a.type ? lab[a.type] : a.ref.startsWith("COM") ? "07, 09" : a.ref.startsWith("MEC") ? "05" : "devis";
+  return `<div class="card" id="catcard"><div class="ch"><h2>Articles d'Abby</h2><button type="button" class="btn sm" data-catreset="1">Rétablir les valeurs du 30/11/2026</button></div><div class="cb">
+    <p class="tiny" style="margin:0 0 10px"><b>Si vous modifiez un article dans Abby, modifiez la même ligne ici le même jour</b> : le CRM s'en sert pour remplir les prix des contrats et préparer chaque facture. Un prix changé ne touche que les nouveaux contrats.</p>
+    <div class="rel"><table class="cattab"><thead><tr><th>Réf.</th><th>Désignation</th><th>Description</th><th class="n">Prix HT</th><th>Modèle</th><th>Actif</th></tr></thead><tbody>${cat.map(a => `<tr data-catref="${a.ref}">
+      <td class="num"><b>${a.ref}</b></td>
+      <td><input class="inp" data-cat="${a.ref}|des" value="${esc(a.des)}" aria-label="Désignation ${a.ref}" autocomplete="off"></td>
+      <td><textarea class="inp" data-cat="${a.ref}|desc" rows="2" aria-label="Description ${a.ref}">${esc(a.desc)}</textarea></td>
+      <td class="n p">${a.auto ? `<span class="tiny" style="white-space:nowrap" title="${a.grille ? "Forfait de la grille (Réglages › Objectif et cycle de vente)" : "Calculé sur chaque contrat"}">${a.grille ? eur(a.prix) + " (grille)" : "calculé"}</span>` : `<input class="inp" data-cat="${a.ref}|prix" inputmode="decimal" value="${String(a.prix).replace(".", ",")}" aria-label="Prix ${a.ref}" autocomplete="off"><div class="tiny">${esc(a.unite)}</div>`}</td>
+      <td class="tiny">${mod(a)}</td>
+      <td>${a.auto ? "" : `<input type="checkbox" data-cat="${a.ref}|actif" ${a.actif ? "checked" : ""} aria-label="Actif ${a.ref}">`}</td></tr>`).join("")}</tbody></table></div>
+    <p class="tiny" style="margin:10px 0 0">Les forfaits de mécénat (MEC-600 et MEC-1200) suivent la grille de Réglages › Objectif et cycle de vente ; les commissions (COM-SUC, COM-NAT) sont calculées sur chaque contrat. Synchronisé avec le téléphone.</p></div></div>`;
+}
+function catSet(ref, k, v) {
+  const r = S.items[CATID], lignes = { ...(r?.lignes || {}) }, l = { ...(lignes[ref] || {}) }; l[k] = typeof v === "string" ? noDash(v) : v; lignes[ref] = l;
+  putItem(CATID, { id:CATID, o:"_catalogue", lignes, created:r?.created });
+}
 /* Réglages › Agence et Club : informations reprises dans tous les modèles de contrat */
 function agenceCard() {
   const a = { ...AGENCE0, ...(AGC().agence) }, cl = { ...CLUB0, ...(AGC().club) }, af = AGENCE_F;
   return `<div class="card" id="agcard"><div class="ch"><h2>Agence et Club d'entreprises</h2></div><div class="cb">
     <h3 style="margin:0 0 6px">Agence (repris dans tous les modèles)</h3><div class="ff">${af.map(([k, l, h]) => `<div class="fld"><label for="ag-${k}">${l}</label><input id="ag-${k}" data-agence="${k}" value="${esc(a[k] || "")}" autocomplete="off">${h ? `<div class="tiny">${h}</div>` : ""}</div>`).join("")}</div>
-    <h3 style="margin:16px 0 6px">Club d'entreprises</h3><div class="ff"><div class="fld"><label for="cl-seuil">Seuil de lancement (engagements)</label><input id="cl-seuil" data-club="seuil" inputmode="decimal" value="${esc(cl.seuil)}"></div><div class="fld"><label for="cl-date">Date limite de la condition</label><input id="cl-date" type="date" data-club="date" value="${esc(cl.date)}"></div></div>
+    <h3 style="margin:16px 0 6px">Club d'entreprises</h3><div class="ff"><div class="fld"><label for="cl-seuil">Seuil de lancement (engagements)</label><input id="cl-seuil" data-club="seuil" inputmode="decimal" value="${esc(cl.seuil)}"></div><div class="fld"><label for="cl-date">Date limite de la condition</label><input id="cl-date" type="date" data-club="date" value="${esc(cl.date)}"></div><div class="fld"><label for="cl-lancement">Date de lancement du club</label><input id="cl-lancement" type="date" data-club="lancement" value="${esc(cl.lancement || "")}"><div class="tiny">Vide tant que le club n'est pas lancé : aucune cotisation n'est à facturer avant.</div></div></div>
     <p class="tiny">Ces informations sont reprises dans tous les contrats générés (Réglages › Contrats).</p></div></div>`;
 }
 /* Contexte d'un contrat : fiches liées, mandats, registre, signataires */
@@ -3850,7 +4078,8 @@ function ctCtx(c0, extra = {}) {
   const clientEnt = ["Mission entreprise", "Mandat annonceur", "Club d'entreprises"].includes(c.type) || (!p && !!e);
   const pro = clientEnt ? e?.pro !== false : ["Société", "Société sportive (SASP, SAOS…)", "Entreprise individuelle"].includes(p?.statutJur);
   return { c, p, e, opp, sigP:sig(p?.id), sigE:sig(e?.id), dest:extra.dest || (clientEnt ? sig(e?.id) : sig(p?.id) || sig(e?.id)), mandat, mandatAnn, pack, lie, agence:AGC().agence, club:AGC().club, G:S.cfg.grid, saisie:c0.saisie || {}, today:t, registre:extra.registre, moisRegistre:extra.moisRegistre,
-    clubEng:cts.filter(k => k.type === "Club d'entreprises" && ["Signé", "Actif"].includes(k.statut)).length, prestations, pro, nafExclu:e ? nafExclu(e.codeNaf) : "", auRegistre, lie09 };
+    clubEng:cts.filter(k => k.type === "Club d'entreprises" && ["Signé", "Actif"].includes(k.statut)).length, prestations, pro, nafExclu:e ? nafExclu(e.codeNaf) : "", auRegistre, lie09,
+    cat:CAT(), nbPilotes:cts.filter(k => k.id !== c.id && k.pilote && k.article === PILOTE.ref && statutSigne(k)).length };
 }
 const ctCode = c => c.type === "Lettre" ? "14" : CTYPE[c.type]?.code || "";
 function ctSuggestType(o) {
