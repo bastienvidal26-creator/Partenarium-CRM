@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Partenarium CRM - connexion Google</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;background:#111;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0;padding:20px;text-align:center}</style>
+</head>
+<body>
+<p id="m">Connexion à Google terminée. Cette fenêtre va se fermer.</p>
+<script>
+/* Retour de la connexion Google (Partenarium CRM, campagnes d'e-mails). La réponse (jeton valable une heure) est transmise
+   à la page du CRM du même site, puis effacée de l'adresse. Rien n'est enregistré ici. */
+(function () {
+  var h = location.hash || "", msg = { partcrmOauth: true, hash: h };
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}
+  var sent = false;
+  try { if (window.opener && !window.opener.closed) { window.opener.postMessage(msg, location.origin); sent = true; } } catch (e) {}
+  try { var bc = new BroadcastChannel("partcrm-oauth"); bc.postMessage(msg); sent = true; setTimeout(function () { bc.close(); }, 500); } catch (e) {}
+  if (!sent) document.getElementById("m").textContent = "Retournez dans l'onglet du CRM et recommencez la connexion.";
+  setTimeout(function () { window.close(); }, 600);
+})();
+</script>
+</body>
+</html>

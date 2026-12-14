@@ -1,7 +1,7 @@
 /* Service worker : rend l'application utilisable hors ligne.
    À CHAQUE MISE EN LIGNE, change VERSION (ex. partcrm-1.0.0) ET CONFIG.version dans index.html (ex. partcrm-1.0.1) :
    c'est ce qui déclenche la mise à jour sur le téléphone. */
-const VERSION = "partcrm-2.4.0";
+const VERSION = "partcrm-2.5.0";
 
 // Fichiers de « coquille » mis en cache à l'installation (tout ce qu'il faut pour démarrer sans réseau).
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./fonts/google-sans-flex.woff2",
@@ -28,6 +28,7 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // API GitHub, liens externes : réseau direct, jamais en cache
+  if (url.pathname.endsWith("/oauth.html")) return; // retour de la connexion Google : jamais en cache, jamais enregistré à la place de la page
 
   const nav = req.mode === "navigate";
   if (nav || FRESH.some(p => url.pathname.endsWith(p))) {

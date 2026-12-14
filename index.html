@@ -185,6 +185,7 @@ td.n,th.n{text-align:right}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:.5px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:0}
 .kv b{font-variant-numeric:tabular-nums}
+.cmpmsg{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:14px;line-height:21px;background:var(--panel-2,var(--panel2));border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0 0}
 .factl{padding:10px 0;border-bottom:.5px solid var(--line)}.factl .kv{border:0;padding:0 0 2px}.factl .kv>b,#factcard .kv>b{white-space:nowrap;flex:none}
 .factdesc{margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--panel-2);font-size:13px;line-height:1.4;user-select:all;overflow-wrap:anywhere}
 .factact{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.factact label{display:flex;gap:6px;align-items:center}
@@ -725,6 +726,7 @@ table.list td{white-space:nowrap}
 <symbol id="i-activite" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="13" rx="1.5"/><path d="M3 8h14M7 2.5v3M13 2.5v3M7 12l2 2 4-4"/></symbol>
 <symbol id="i-rapport" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M8 16V5M12 16v-5M16 16V7M2.5 17.5h15"/></symbol>
 <symbol id="i-entretien" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12v8H8l-4 3z"/><path d="M7 7.5h6M7 9.8h4"/></symbol>
+<symbol id="i-campagne" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M3 5.5l7 5.5 7-5.5"/></symbol>
 <symbol id="i-nouveau" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v12M4 10h12"/></symbol>
 <symbol id="i-plus" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="10" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/></symbol>
 <symbol id="i-rechercher" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5"/><path d="M13 13l4 4"/></symbol>
@@ -1040,6 +1042,138 @@ function catControls(c, x) {
   }
   return av.map(noDash);
 }
+/* ═════════ CAMPAGNES D'E-MAILS (v2.5.0, claude/Partenarium_CRM_campagnes_email_cahier_des_charges.md) ═════════
+   Un e-mail par destinataire, personnalisé à partir des fiches ; envoi par l'API Gmail, au rythme d'une personne, dans les limites de Google.
+   Fonctions pures, testées dans Node. */
+const CMP = { max:500, jourMax:300, jourDef:40, minS:25, maxS:60, h1:9, h2:18, recontact:90 };
+const CMP_TAGS = ["bonjour", "civilite", "prenom", "nom", "fonction", "structure", "ville", "bassin", "discipline", "niveau", "type", "federation", "secteur", "taille", "accroche", "source", "lien_rdv", "lien_plaquette", "signature"];
+/* Messageries grand public : l'adresse d'une personne y est une adresse personnelle (accord préalable, art. L34-5 CPCE), sauf si la structure la publie comme son adresse */
+const WEBMAILS = ["gmail.com", "googlemail.com", "orange.fr", "wanadoo.fr", "free.fr", "sfr.fr", "neuf.fr", "bbox.fr", "laposte.net", "hotmail.com", "hotmail.fr", "live.fr", "live.com", "msn.com", "outlook.com", "outlook.fr", "yahoo.com", "yahoo.fr", "icloud.com", "me.com", "mac.com", "aol.com", "aol.fr", "gmx.fr", "gmx.com", "proton.me", "protonmail.com", "club-internet.fr", "numericable.fr", "aliceadsl.fr", "cegetel.net", "noos.fr", "voila.fr", "netcourrier.com", "mail.com"];
+const CMP_PIED = "J'ai trouvé vos coordonnées professionnelles sur {{source}}. Je les utilise uniquement pour vous proposer un échange sur le partenariat sportif, et je les conserve au plus 3 ans sans réponse de votre part. Vous pouvez vous y opposer à tout moment en répondant « stop » à ce message ; vous disposez aussi des droits d'accès, de rectification et d'effacement (contact@partenarium.fr) et pouvez saisir la CNIL.";
+const emailNorm = s => String(s || "").trim().toLowerCase();
+const emailOk = s => /^[^\s@<>(),;:"[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(String(s || "").trim());
+const emailDom = s => emailNorm(s).split("@")[1] || "";
+const isWebmail = s => WEBMAILS.includes(emailDom(s));
+/* Modèle écrit par la Communication et le Marketing : « Objet : … », « Public : porteurs | entreprises », « --- », puis le corps */
+function cmpParse(txt) {
+  const s = String(txt || "").replace(/\r\n?/g, "\n"), out = { objet:"", public:"", corps:"", err:[] }, i = s.search(/^-{3,}\s*$/m);
+  const head = i >= 0 ? s.slice(0, i) : "", body = i >= 0 ? s.slice(i).replace(/^-{3,}\s*\n?/, "") : s;
+  head.split("\n").forEach(l => { const m = l.match(/^\s*(objet|public)\s*:\s*(.*)$/i); if (m) out[m[1].toLowerCase()] = m[2].trim(); });
+  out.public = /entreprise/i.test(out.public) ? "entreprises" : /porteur|club|associat/i.test(out.public) ? "porteurs" : "";
+  out.corps = body.replace(/^\n+/, "").replace(/\s+$/, "");
+  if (i < 0) out.err.push("Ligne « --- » absente : tout le texte est pris comme corps.");
+  if (!out.objet) out.err.push("Ligne « Objet : » absente.");
+  if (!out.public) out.err.push("Ligne « Public : porteurs » ou « Public : entreprises » absente.");
+  return out;
+}
+function cmpBonjour(civ, prenom, nom) {
+  civ = String(civ || "").trim(); prenom = String(prenom || "").trim(); nom = String(nom || "").trim();
+  if (nom && /^(madame|monsieur)$/i.test(civ)) return `Bonjour ${civ[0].toUpperCase() + civ.slice(1).toLowerCase()} ${nom}`;
+  if (nom || prenom) return `Bonjour ${[prenom, nom].filter(Boolean).join(" ")}`;
+  return "Bonjour";
+}
+/* Rendu : {{case}} remplacée ; [[ … ]] retiré si l'une de ses cases est vide ; une case vide hors crochets est « à compléter » */
+function cmpRender(tpl, vals) {
+  const v = vals || {}, manque = [], inconnus = [], has = k => v[k] !== undefined && v[k] !== null && String(v[k]).trim() !== "";
+  const one = (s, opt) => s.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k) => { k = k.toLowerCase(); if (!CMP_TAGS.includes(k)) { if (!inconnus.includes(k)) inconnus.push(k); return m; } if (has(k)) return String(v[k]).trim(); if (!opt && !manque.includes(k)) manque.push(k); return ""; });
+  let s = String(tpl || "").replace(/\[\[([\s\S]*?)\]\]/g, (m, inner) => { const ks = [...inner.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map(x => x[1].toLowerCase()); return ks.every(k => CMP_TAGS.includes(k) && has(k)) ? one(inner, true) : "\u0000"; });
+  s = s.replace(/^[ \t]*\u0000[ \t]*\n/gm, "").replace(/(^|\n)[ \t]*\u0000[ \t]*([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()).replace(/\u0000/g, "");   // phrase qui commence après un morceau retiré : majuscule
+  s = one(s, false).replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return { text:noDash(s), manque, inconnus };
+}
+const cmpPied = source => cmpRender(CMP_PIED, { source });
+/* E-mail complet d'un destinataire : objet, corps, signature (si le modèle ne l'a pas placée), pied d'information A6 (toujours) */
+function cmpMessage(m, vals) {
+  const o = cmpRender(m.objet, vals), b = cmpRender(m.corps, vals), p = cmpPied(vals.source);
+  let corps = b.text; if (!/\{\{\s*signature\s*\}\}/i.test(m.corps || "") && String(vals.signature || "").trim()) corps += "\n\n" + String(vals.signature).trim();
+  corps = noDash(corps + "\n\n--\n" + p.text);
+  const manque = [...new Set([...o.manque, ...b.manque, ...p.manque])], inconnus = [...new Set([...o.inconnus, ...b.inconnus])];
+  return { objet:o.text.replace(/\s*\n\s*/g, " "), corps, manque, inconnus };
+}
+/* Avertissements sur le modèle (jamais bloquants) */
+function cmpLint(m) {
+  const w = [], objet = String(m.objet || ""), corps = String(m.corps || ""), tags = [...(objet + corps).matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map(x => x[1].toLowerCase());
+  if (!objet.trim()) w.push("Objet vide.");
+  if (objet.length > 70) w.push(`Objet de ${objet.length} caractères : 70 au plus (il serait coupé dans la boîte de réception).`);
+  if (/[!?]{2,}/.test(objet + corps)) w.push("Points d'exclamation ou d'interrogation répétés : signe classique de spam.");
+  if (/\b[A-ZÀ-Ý]{5,}\b/.test(objet.replace(/\{\{[^}]*\}\}/g, ""))) w.push("Mot en majuscules dans l'objet : signe classique de spam.");
+  const liens = (corps.match(/https?:\/\//g) || []).length + tags.filter(t => t === "lien_rdv" || t === "lien_plaquette").length; if (liens > 2) w.push(`${liens} liens : 2 au plus pour un premier e-mail.`);
+  [...new Set(tags.filter(t => !CMP_TAGS.includes(t)))].forEach(t => w.push(`Case inconnue : {{${t}}} (elle resterait telle quelle).`));
+  if (!tags.includes("bonjour") && !tags.includes("prenom") && !tags.includes("nom")) w.push("Aucune case {{bonjour}}, {{prenom}} ou {{nom}} : l'e-mail ne sera pas personnalisé.");
+  if (/[\u2010-\u2015\u2212]/.test(objet + corps)) w.push("Tirets longs : remplacés par « - » à l'envoi.");
+  if (/pixel|<img/i.test(corps)) w.push("Image ou pixel : interdit (recommandation de la CNIL du 14/04/2026 sur les pixels de suivi).");
+  return w;
+}
+/* Contact à qui écrire : décideur ou signataire, ou fonction de dirigeant ; sinon le premier qui a une adresse */
+const CMP_DIR = /pr[ée]sident|g[ée]rant|dirigeant|directeur|directrice|fondat|responsable/i;
+function cmpContact(contacts) {
+  const ok = (contacts || []).filter(c => emailOk(c.email) && !c.opposition);
+  return ok.find(c => ["Décideur", "Signataire"].includes(c.role)) || ok.find(c => CMP_DIR.test(c.fonction || "")) || ok[0] || null;
+}
+function cmpVals(s, c, pub, reg) {
+  reg = reg || {};
+  return { bonjour:cmpBonjour(c?.civilite, c?.prenom, c?.nom), civilite:c?.civilite || "", prenom:c?.prenom || "", nom:c?.nom || "", fonction:c?.fonction || "",
+    structure:s.nom || "", ville:s.ville || "", bassin:s.bassin === "Hors Vaucluse" ? "" : s.bassin || "", discipline:s.discipline || "", niveau:s.niveau || "", type:s.type || "", federation:s.federation || "",
+    secteur:s.secteur || "", taille:s.taille || "", accroche:s.accroche || "", source:(c && c.sourceDonnees) || s.sourceDonnees || "",
+    lien_rdv:reg.rdv || "", lien_plaquette:pub === "entreprises" ? reg.plaqE || reg.plaq || "" : reg.plaqP || reg.plaq || "", signature:reg.signature || "" };
+}
+/* Liste des destinataires d'une campagne : une structure = un e-mail ; chaque exclusion a sa raison.
+   x = { structures, contacts, envois (adresse → date du dernier envoi de campagne), invalides (Set d'adresses), retires (Set d'id), reg, today, nafExclu, oppsOuvertes, avance } */
+function cmpDestinataires(m, x) {
+  const t = x.today, lim3 = addMonths(t, -36), limR = addDays(t, -(x.recontact || CMP.recontact)), out = [], vus = new Set(), envois = x.envois || {};
+  (x.structures || []).forEach(s => {
+    const cs = (x.contacts || []).filter(c => c.compte === s.id), c = cmpContact(cs), adr = c ? c.email : s.emailPublic || (cs.find(k => String(k.email || "").trim() && !k.opposition) || {}).email, r = { sid:s.id, cid:c ? c.id : "", email:emailNorm(adr), nom:s.nom || "", contact:c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", statut:"Prêt", raison:"" };
+    const ex = why => { r.statut = "Exclu"; r.raison = why; };
+    const pubAdr = emailNorm(s.emailPublic), consent = v => ["Consentement", "Contrat ou demande de la personne"].includes(v);
+    const last = [c && c.dernierContact, s.dernierContact, c && c.dateVerif, s.dateVerif].filter(Boolean).sort().pop() || (s.created ? new Date(s.created).toISOString().slice(0, 10) : "");
+    if (x.retires && x.retires.has(s.id)) ex("Retiré de cette campagne");
+    else if (s.opposition || cs.some(k => k.opposition && emailNorm(k.email) === r.email)) ex("Opposition à la prospection");
+    else if (!adr) ex("Aucune adresse");
+    else if (!emailOk(adr)) ex("Adresse invalide");
+    else if (x.invalides && x.invalides.has(r.email)) ex("Adresse signalée invalide après un envoi");
+    else if (c && isWebmail(adr) && emailNorm(adr) !== pubAdr && !consent(c.baseLegale)) ex("Adresse personnelle d'une personne (messagerie grand public) sans consentement");
+    else if (last && last < lim3) ex("Données de plus de 3 ans");
+    else if (m.public === "entreprises" && x.nafExclu && x.nafExclu(s.codeNaf)) ex("Code NAF exclu (alcool, tabac, jeux d'argent)");
+    else if (envois[r.email] && envois[r.email] > limR) ex(`Déjà contacté par une campagne le ${envois[r.email].split("-").reverse().join("/")}`);
+    else if (!x.avance && m.public === "porteurs" && !["Identifié", ""].includes(s.relation || "")) ex(`Relation déjà engagée (${s.relation})`);
+    else if (!x.avance && m.public === "entreprises" && x.oppsOuvertes && x.oppsOuvertes(s.id)) ex("Opportunité déjà engagée");
+    else if (vus.has(r.email)) ex("Même adresse qu'un autre destinataire");
+    if (r.statut === "Prêt") {
+      const msg = cmpMessage(m, cmpVals(s, c, m.public, x.reg));
+      if (msg.manque.length) { r.statut = "À compléter"; r.raison = "Case vide : " + msg.manque.map(k => `{{${k}}}`).join(", "); }
+      vus.add(r.email);
+    }
+    out.push(r);
+  });
+  let n = 0; out.forEach(r => { if (r.statut === "Prêt" && ++n > CMP.max) { r.statut = "Exclu"; r.raison = `Au-delà de ${CMP.max} destinataires`; } });
+  return out;
+}
+/* MIME : texte brut UTF-8, un seul destinataire, aucune image ni suivi ; base64url pour l'API Gmail */
+function utf8b64(s) {
+  const b = new TextEncoder().encode(String(s)), A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; let o = "";
+  for (let i = 0; i < b.length; i += 3) { const n = (b[i] << 16) | ((b[i + 1] || 0) << 8) | (b[i + 2] || 0); o += A[n >> 18 & 63] + A[n >> 12 & 63] + (i + 1 < b.length ? A[n >> 6 & 63] : "=") + (i + 2 < b.length ? A[n & 63] : "="); }
+  return o;
+}
+const hdrEnc = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${utf8b64(s)}?=`;
+const adrHdr = (nom, adr) => nom ? `${/^[\w .'-]*$/.test(nom) ? `"${nom}"` : hdrEnc(nom)} <${adr}>` : `<${adr}>`;
+function cmpMime(o) {
+  const body = utf8b64(o.corps.replace(/\r?\n/g, "\r\n")).replace(/.{76}/g, "$&\r\n");
+  const h = [`From: ${adrHdr(o.deNom, o.de)}`, `To: ${adrHdr(o.aNom, o.a)}`, `Subject: ${hdrEnc(o.objet)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+  if (o.stop) h.push(`List-Unsubscribe: <mailto:${o.stop}?subject=stop>`);
+  return h.join("\r\n") + "\r\n\r\n" + body;
+}
+const b64url = s => s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const cmpRaw = o => b64url(utf8b64(cmpMime(o)));
+/* Rythme : semaine, heures de bureau, plafond sur 24 h glissantes (tous envois de campagne confondus), intervalle au hasard */
+function cmpPlan(now, sent, reg, rand) {
+  reg = reg || {}; const d = new Date(now), h1 = reg.h1 ?? CMP.h1, h2 = reg.h2 ?? CMP.h2, cap = Math.min(CMP.jourMax, Math.max(1, +reg.parJour || CMP.jourDef));
+  const day = d.getDay(), hm = d.getHours() + d.getMinutes() / 60, n24 = (sent || []).filter(ts => ts > now - 86400000).length;
+  if (!reg.weekend && (day === 0 || day === 6)) return { ok:false, raison:"Week-end : reprise lundi à " + h1 + " h", n24, cap };
+  if (hm < h1 || hm >= h2) return { ok:false, raison:`En dehors des heures d'envoi (${h1} h à ${h2} h)`, n24, cap };
+  if (n24 >= cap) { const old = (sent || []).filter(ts => ts > now - 86400000).sort((a, b) => a - b)[0]; return { ok:false, raison:`Plafond de ${cap} envois sur 24 heures atteint`, n24, cap, reprise:old + 86400000 }; }
+  const r = typeof rand === "function" ? rand() : Math.random(), wait = Math.round((CMP.minS + r * (CMP.maxS - CMP.minS)) * 1000);
+  return { ok:true, n24, cap, attente:wait };
+}
 /* Garde une seule lettre du modèle 14 : du titre « Lx - … » jusqu'au titre suivant (saut de page final retiré) */
 function keepLetter(xml, code) {
   const H = /<w:p\b(?:(?!<w:p\b)[\s\S])*?<w:pStyle w:val="Heading1"\/>[\s\S]*?<\/w:p>/g, txt = p => (p.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) || []).map(t => t.replace(/<[^>]+>/g, "")).join("");
@@ -1341,14 +1475,14 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+if (typeof module !== "undefined") module.exports = { CMP, CMP_TAGS, WEBMAILS, CMP_PIED, emailOk, isWebmail, cmpParse, cmpBonjour, cmpRender, cmpMessage, cmpLint, cmpContact, cmpVals, cmpDestinataires, utf8b64, cmpMime, cmpRaw, cmpPlan, CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.4.0", // à garder identique à VERSION dans sw.js (partcrm-2.4.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.5.0", // à garder identique à VERSION dans sw.js (partcrm-2.5.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1403,7 +1537,7 @@ const IC = {
   table:'<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'
 };
 /* Pictogrammes de la charte (symboles intégrés une fois en haut de la page, id="pictos") ; les autres restent dessinés ici. */
-const PIC = { home:"i-ma-journee", porteur:"i-porteur", entreprise:"i-entreprise", contact:"i-contact", opp:"i-opportunite", contrat:"i-contrat", act:"i-activite", rapport:"i-rapport", entretien:"i-entretien", cp:"i-contrepartie", plus:"i-nouveau", search:"i-rechercher", more:"i-plus", reglages:"i-reglages", sauvegarde:"i-sauvegarde" };
+const PIC = { home:"i-ma-journee", porteur:"i-porteur", entreprise:"i-entreprise", contact:"i-contact", opp:"i-opportunite", contrat:"i-contrat", act:"i-activite", rapport:"i-rapport", entretien:"i-entretien", cp:"i-contrepartie", plus:"i-nouveau", search:"i-rechercher", more:"i-plus", reglages:"i-reglages", sauvegarde:"i-sauvegarde", campagne:"i-campagne" };
 const svg = (k, sw = 1.7) => PIC[k] ? `<svg class="pic" aria-hidden="true"><use href="#${PIC[k]}"/></svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || ""}</svg>`;
 
 /* ═════════ SCHÉMA : objets et champs (formulaires, fiches, listes, import CSV en découlent) ═════════ */
@@ -1447,7 +1581,7 @@ const SECTEURS = ["Agroalimentaire", "Industrie", "BTP / construction", "Énergi
 const OLD_SECTEUR = { "Décolletage / mécanique":"Industrie", "Tourisme / montagne":"Tourisme / loisirs", "BTP":"BTP / construction", "Santé":"Santé / social", "Énergie":"Énergie / environnement", "Numérique":"Numérique / communication" };
 /* 14 bassins validés le 26/11/2026 (un par intercommunalité, Pertuis compris) */
 const BASSINS = ["Grand Avignon", "Ventoux-Comtat-Venaissin", "Luberon Monts de Vaucluse", "Sorgues du Comtat", "Pays d'Orange en Provence", "Pays des Sorgues et des Monts de Vaucluse", "Rhône Lez Provence", "Pays d'Apt-Luberon", "Aygues-Ouvèze en Provence", "Sud Luberon", "Pertuis", "Vaison Ventoux", "Enclave des Papes-Pays de Grignan", "Ventoux Sud", "Hors Vaucluse"];
-const ORIGINES = ["Fichier du Marketing (données publiques)", "Annuaire des entreprises / Pappers", "Réseau personnel", "Recommandation", "Salon / événement", "LinkedIn", "Instagram", "Facebook", "Recherche internet / site web", "Presse", "Autre"];
+const ORIGINES = ["Fichier du Marketing (données publiques)", "Annuaire des entreprises / Pappers", "Réseau personnel", "Recommandation", "Salon / événement", "LinkedIn", "Instagram", "Facebook", "Recherche internet / site web", "Presse", "Plaquette", "Autre"];
 const OLD_ORIGINE = { "Pappers":"Annuaire des entreprises / Pappers", "Site web":"Recherche internet / site web" };
 const RESEAUX = ["LinkedIn", "Instagram", "Facebook"];
 const BASES = ["Intérêt légitime (prospection B2B)", "Consentement", "Contrat ou demande de la personne", "Autre"];
@@ -1535,6 +1669,7 @@ const F = {
     { k:"exclues", l:"Entreprises déjà en discussion (annexe du mandat)", t:"lines", s:"Mandat Partenarium", wide:1, cols:[{ k:"raison_sociale", l:"Raison sociale", t:"text" }, { k:"siren", l:"SIREN", t:"text" }, { k:"interlocuteur", l:"Interlocuteur", t:"text" }, { k:"statut", l:"Statut", t:"text" }], addl:"Ajouter une entreprise", help:"Exclues de la commission. Vide : « Néant » dans le mandat." },
     { k:"source", l:"Origine du contact", t:"select", s:"Prospection et RGPD", o:ORIGINES, help:"Comment le porteur a connu Partenarium, ou comment il a été trouvé." },
     { k:"entrant", l:"A contacté Partenarium de lui-même", t:"bool", s:"Prospection et RGPD", help:"Réservation sur la page de rendez-vous, message, appel." },
+    { k:"accroche", l:"Accroche pour l'e-mail", t:"textarea", s:"Prospection et RGPD", wide:1, help:"Une phrase propre à ce porteur (résultat, projet, actualité), reprise par la case {{accroche}} des campagnes. Vide : la phrase est retirée de l'e-mail." },
     { k:"sourceDonnees", l:"Source des données", t:"text", s:"Prospection et RGPD", help:"Ex. RNA, Injep, site de la fédération, site du club." },
     { k:"dateVerif", l:"Date de vérification", t:"date", s:"Prospection et RGPD" },
     { k:"baseLegale", l:"Base légale de la prospection", t:"select", s:"Prospection et RGPD", o:BASES },
@@ -1571,11 +1706,13 @@ const F = {
     { k:"dateVerif", l:"Date de vérification", t:"date", s:"Prospection" },
     { k:"baseLegale", l:"Base légale de la prospection", t:"select", s:"Prospection", o:BASES },
     { k:"declencheur", l:"Déclencheur repéré", t:"text", s:"Prospection", help:"Ex. ouverture d'un site, recrutement, anniversaire" },
+    { k:"accroche", l:"Accroche pour l'e-mail", t:"textarea", s:"Prospection", wide:1, help:"Une phrase propre à cette entreprise, reprise par la case {{accroche}} des campagnes. Vide : la phrase est retirée de l'e-mail." },
     { k:"interets", l:"Centres d'intérêt", t:"multi", s:"Prospection", o:["Visibilité locale", "Marque employeur", "RSE", "Hospitalité / relations publiques", "Activation commerciale", "Notoriété / image", "Ancrage territorial"], wide:1 },
     { k:"opposition", l:"Opposition à la prospection (RGPD)", t:"bool", s:"Prospection" },
     { k:"oppositionDate", l:"Date de l'opposition", t:"date", s:"Prospection", show:r => !!r.opposition },
     { k:"notes", l:"Notes", t:"textarea", s:"Notes", wide:1 }],
   contact:[
+    { k:"civilite", l:"Civilité", t:"select", s:"Contact", o:["Madame", "Monsieur"], help:"Pour « Bonjour Madame Durand » dans les campagnes d'e-mails. Vide : « Bonjour Claire Durand »." },
     { k:"prenom", l:"Prénom", t:"text", s:"Contact" },
     { k:"nom", l:"Nom", t:"text", s:"Contact", req:1, list:1 },
     { k:"compte", l:"Rattaché à", t:"ref", ref:["entreprise", "porteur"], s:"Contact", list:1 },
@@ -1804,7 +1941,7 @@ function cpChips(lines, showLivre) {
 }
 
 /* ═════════ navigation (adresse #/…) ═════════ */
-const NAV = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contreparties", "Contreparties", "cp", "cp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/rapports", "Rapports", "rapport"]];
+const NAV = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur", "porteur"], ["#/entreprises", "Entreprises", "entreprise", "entreprise"], ["#/contacts", "Contacts", "contact", "contact"], ["#/opportunites", "Opportunités", "opp", "opp"], ["#/contreparties", "Contreparties", "cp", "cp"], ["#/contrats", "Contrats", "contrat", "contrat"], ["#/activites", "Activités", "act", "act"], ["#/entretiens", "Entretiens", "entretien"], ["#/campagnes", "Campagnes", "campagne"], ["#/rapports", "Rapports", "rapport"]];
 const TABS = [["#/", "Ma journée", "home"], ["#/porteurs", "Porteurs", "porteur"], ["#/entreprises", "Entreprises", "entreprise"], ["#/opportunites", "Opportunités", "opp"], ["#/plus", "Plus", "more"]];
 const SLUG = { porteurs:"porteur", entreprises:"entreprise", contacts:"contact", opportunites:"opp", contrats:"contrat", activites:"act" };
 const listUrl = o => { const k = Object.keys(SLUG).find(x => SLUG[x] === o); return k ? "#/" + k : "#/l/" + o; };
@@ -1817,6 +1954,7 @@ function currentNav() {
   if (p[0] === "r") { const r = get(p[1]); return r ? (r.o === "entretien" ? "#/entretiens" : listUrl(r.o)) : "#/"; }
   if (p[0] === "entretiens" || p[0] === "entretien" || (p[0] === "rapports" && p[1] === "entretiens")) return "#/entretiens";
   if (p[0] === "rapports") return "#/rapports";
+  if (p[0] === "campagne") return "#/campagnes";
   return "#/" + p[0];
 }
 function navCount(o) {
@@ -1844,7 +1982,7 @@ function renderNav() {
   se.querySelector("svg").setAttribute("viewBox", "0 0 20 20"); se.querySelector("svg").setAttribute("fill", "none"); se.querySelector("svg").setAttribute("stroke", "currentColor"); se.querySelector("svg").setAttribute("stroke-width", "1.6"); se.querySelector("svg").setAttribute("stroke-linecap", "round");
   document.documentElement.classList.toggle("mini", !!lsGet(CONFIG.key + ":mini") || p[0] === "entretien");
   $("#minibtn span").textContent = document.documentElement.classList.contains("mini") ? "Déplier" : "Replier";
-  const inPlus = ["#/contacts", "#/contreparties", "#/contrats", "#/activites", "#/entretiens", "#/rapports", "#/reglages", "#/plus"].includes(cur);
+  const inPlus = ["#/contacts", "#/contreparties", "#/contrats", "#/activites", "#/entretiens", "#/campagnes", "#/rapports", "#/reglages", "#/plus"].includes(cur);
   $("#tabbar").innerHTML = TABS.map(([h, l, i]) => `<a href="${h}"${(h === "#/plus" ? inPlus : cur === h) ? ' aria-current="page"' : ""}>${svg(i)}${l}</a>`).join("");
 }
 let lastRoute = "";
@@ -1864,6 +2002,8 @@ function render() {
     else if (p[0] === "entretien") html = vEntretien(p[1], p[2]);
     else if (p[0] === "r") html = vRecord(p[1]);
     else if (p[0] === "rapports") html = vReports(p[1]);
+    else if (p[0] === "campagnes") html = vCampagnes();
+    else if (p[0] === "campagne") html = vCampagne(p[1]);
     else if (p[0] === "reglages") html = p[1] === "guides" ? vGuidesEdit() : vSettings();
     else if (p[0] === "plus") html = vPlus();
     else html = vHome();
@@ -2548,14 +2688,14 @@ function buildReport(id) {
 
 /* ═════════ PLUS (téléphone) et RÉGLAGES ═════════ */
 function vPlus() {
-  return `<h1 style="margin-bottom:14px">Plus</h1><div class="card">${[["#/l/contact", "contact", "Contacts"], ["#/contreparties", "cp", "Contreparties"], ["#/l/contrat", "contrat", "Contrats"], ["#/l/act", "act", "Activités"], ["#/entretiens", "entretien", "Entretiens"]].map(([h, o, l]) => `<div class="lcard" data-href="${h}">${OBJ[o] ? oico(o, 32) : `<span class="oico" style="--c:var(--indigo);width:32px;height:32px">${svg(o, 2)}</span>`}<div class="t"><b>${l}</b></div></div>`).join("")}
+  return `<h1 style="margin-bottom:14px">Plus</h1><div class="card">${[["#/l/contact", "contact", "Contacts"], ["#/contreparties", "cp", "Contreparties"], ["#/l/contrat", "contrat", "Contrats"], ["#/l/act", "act", "Activités"], ["#/entretiens", "entretien", "Entretiens"], ["#/campagnes", "campagne", "Campagnes d'e-mails"]].map(([h, o, l]) => `<div class="lcard" data-href="${h}">${OBJ[o] ? oico(o, 32) : `<span class="oico" style="--c:var(--indigo);width:32px;height:32px">${svg(o, 2)}</span>`}<div class="t"><b>${l}</b></div></div>`).join("")}
   <div class="lcard" data-href="#/rapports"><span class="oico" style="--c:var(--indigo);width:32px;height:32px">${svg("rapport", 2)}</span><div class="t"><b>Rapports</b></div></div>
   <div class="lcard" data-href="#/reglages"><span class="oico" style="--c:var(--gray);width:32px;height:32px">${svg("more", 2)}</span><div class="t"><b>Réglages</b></div></div></div>`;
 }
 const SET_F = [["grid.t1", "Fin de la 1re tranche", "€", 1], ["grid.r1", "Taux 1re tranche", "%", 100], ["grid.t2", "Fin de la 2e tranche", "€", 1], ["grid.r2", "Taux 2e tranche", "%", 100], ["grid.r3", "Taux au-delà", "%", 100], ["grid.min", "Commission minimum", "€", 1], ["grid.nat", "Taux sur dotations en nature", "%", 100], ["grid.ren", "Renouvellement (part des taux)", "%", 100], ["grid.f1", "Forfait mécénat, don ≤ 10 000 €", "€", 1], ["grid.f2", "Forfait mécénat, don > 10 000 €", "€", 1], ["objectif", "Objectif annuel de revenus", "€", 1],
   ["tax.r1", "Mécénat : réduction", "%", 100], ["tax.r2", "Mécénat au-delà de 2 M€", "%", 100], ["tax.floor", "Plafond mécénat minimal", "€", 1], ["tax.caRatio", "Plafond mécénat (‰ du CA)", "‰", 1000], ["tax.ctr", "Contreparties de mécénat admises", "%", 100], ["tax.isn", "IS taux normal", "%", 100], ["tax.isr", "IS taux réduit PME", "%", 100], ["tax.iscap", "Plafond du taux réduit IS", "€", 1]];
 const cfgGet = p => p.split(".").reduce((o, k) => o?.[k], S.cfg), cfgSet = (p, v) => { const ks = p.split("."); let o = S.cfg; while (ks.length > 1) o = o[ks.shift()]; o[ks[0]] = v; };
-const SETSECS = [["apparence", "Apparence"], ["agence", "Agence et Club"], ["objectif", "Objectif et cycle de vente"], ["sauvegarde", "Sauvegarde et synchronisation"], ["guides", "Guides d'entretien"], ["contrats", "Contrats"], ["catalogue", "Catalogue des offres"], ["import", "Import et export"], ["donnees", "Données et RGPD"]];
+const SETSECS = [["apparence", "Apparence"], ["agence", "Agence et Club"], ["objectif", "Objectif et cycle de vente"], ["sauvegarde", "Sauvegarde et synchronisation"], ["guides", "Guides d'entretien"], ["contrats", "Contrats"], ["catalogue", "Catalogue des offres"], ["email", "E-mails"], ["import", "Import et export"], ["donnees", "Données et RGPD"]];
 function vSettings() {
   const th = lsGet(CONFIG.key + ":theme") || "dark", n = Object.values(S.items).filter(r => OBJ[r.o]).length, demo = Object.values(S.items).filter(r => r.demo).length;
   const st = !GH.token ? "Jeton manquant" : SYNC.busy ? "Synchronisation…" : SYNC.err || (SYNC.last ? `Dernière synchro : ${new Date(SYNC.last).toLocaleString("fr-FR")}` : "Pas encore synchronisé");
@@ -2613,6 +2753,9 @@ function vSettings() {
   </section>
   <section class="setsec" id="set-catalogue"><h2 class="sth">Catalogue des offres</h2>
   ${catalogueCard()}
+  </section>
+  <section class="setsec" id="set-email"><h2 class="sth">E-mails</h2>
+  ${emailCard()}
   </section>
   <section class="setsec" id="set-import"><h2 class="sth">Import et export</h2>
   <div class="card"><div class="ch"><h2>Import CSV</h2></div><div class="cb">
@@ -3539,9 +3682,40 @@ function vGuidesEdit() {
 }
 
 /* ═════════ événements ═════════ */
+/* Événements de l'écran Campagnes */
+let CMPT = 0;
+function cmpTpl(t, final) {
+  const c = get(t.dataset.cmptpl); if (!c || c.statut !== "Brouillon") return;
+  const p = cmpParse(t.value), upd = () => { const c2 = get(c.id); if (c2) putItem(c.id, { ...c2, modele:t.value, objet:p.objet, corps:p.corps, public:p.public || c2.public, essai:c2.modele === t.value ? c2.essai : null }); };
+  clearTimeout(CMPT); if (final) { upd(); cmpRefresh2(); } else CMPT = setTimeout(upd, 400);
+}
+function cmpField(t, final) {
+  const { p } = route(), c = get(p[1]); if (!c || p[0] !== "campagne") return;
+  const k = t.dataset.cmpf, v = t.type === "checkbox" ? t.checked : t.value, upd = () => { const c2 = get(c.id); if (c2 && (c2.statut === "Brouillon" || k === "nom")) putItem(c.id, { ...c2, [k]:typeof v === "string" ? noDash(v) : v }); };
+  clearTimeout(CMPT); if (final) { upd(); cmpRefresh2(); } else CMPT = setTimeout(upd, 400);
+}
+const cmpRefresh2 = () => { const y = scrollY; render(); scrollTo(0, y); };
+function cmpClick(t, e) {
+  const g = s => t.closest(s);
+  let b;
+  if ((b = g("[data-cmpnew]"))) { cmpNew(); return true; }
+  if ((b = g("[data-cmpdup]"))) { cmpNew(b.dataset.cmpdup); return true; }
+  if ((b = g("[data-cmpdel]"))) { const c = get(b.dataset.cmpdel); if (c && confirm(`Supprimer la campagne « ${c.nom} » ? Les e-mails déjà envoyés restent dans les activités des fiches.`)) { putItem(c.id, null); location.hash = "#/campagnes"; toast("Campagne supprimée."); } return true; }
+  if ((b = g("[data-cmptag]"))) { const ta = $("#cmptpl"); if (ta) { const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s, ins = b.dataset.cmptag; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(en); ta.focus(); const pos = s + (ins === "[[ ]]" ? 3 : ins.length); ta.setSelectionRange(pos, pos); cmpTpl(ta, false); } return true; }
+  if ((b = g("[data-cmpret]"))) { const [id, sid] = b.dataset.cmpret.split("|"), c = get(id); if (c && c.statut === "Brouillon") { const r = new Set(c.retires || []); r.has(sid) ? r.delete(sid) : r.add(sid); putItem(id, { ...c, retires:[...r] }); cmpRefresh2(); } return true; }
+  if ((b = g("[data-cmpprev]"))) { S.ui.cmpPrev = Math.max(0, (S.ui.cmpPrev || 0) + +b.dataset.cmpprev); cmpRefresh2(); return true; }
+  if ((b = g("[data-gauth]"))) { gAuth().then(() => { toast("Connecté à Google : " + GTOK.email); cmpRefresh2(); }, err => toast(err.message)); return true; }
+  if ((b = g("[data-cmpessai]"))) { b.disabled = true; b.textContent = "Envoi de l'essai…"; cmpEssai(b.dataset.cmpessai); return true; }
+  if ((b = g("[data-cmplance]"))) { cmpLancer(b.dataset.cmplance); return true; }
+  if ((b = g("[data-cmppause]"))) { cmpPause("Campagne mise en pause."); return true; }
+  if ((b = g("[data-cmpreprise]"))) { cmpReprendre(b.dataset.cmpreprise); return true; }
+  if ((b = g("[data-cmpretour]"))) { const [aid, v] = b.dataset.cmpretour.split("|"); cmpRetour(aid, v); return true; }
+  return false;
+}
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.closest("#gs")) { openSearch(); return; }
+  if (cmpClick(t, e)) return;
   if (t.closest("[data-catreset]")) { if (confirm("Rétablir les 19 articles tels que créés dans Abby le 30/11/2026 ? Vos modifications du catalogue seront perdues.")) { const r = S.items[CATID]; putItem(CATID, { id:CATID, o:"_catalogue", lignes:{}, created:r?.created }); toast("Catalogue rétabli."); render(); } return; }
   { const fc = t.closest("[data-fcopy]"); if (fc) { const [id, key] = fc.dataset.fcopy.split("|"), r = get(id), l = r && factLines(r, factCtx(r)).lines.find(x => x.key === key); if (l) { navigator.clipboard.writeText(noDash(l.desc)).then(() => toast("Description copiée : collez-la dans Abby."), () => toast("Copie bloquée par le navigateur : sélectionnez le texte à la main.")); } return; } }
   { const pa = t.closest("[data-pact]"); if (pa) { e.preventDefault(); const a = PACT[+pa.dataset.pact]; closeSearch(); if (a) a[2](); return; } }
@@ -3668,6 +3842,8 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => {
   const t = e.target, d = t.dataset;
+  if (d.cmpf !== undefined && t.matches("[data-cmpf]")) { cmpField(t, true); return; }
+  if (d.cmptpl) { cmpTpl(t, true); return; }
   if (d.done) { const a = get(d.done); if (a) { putItem(a.id, { ...a, statut:t.checked ? "Fait" : "À faire" }); toast(t.checked ? "Tâche terminée." : "Tâche rouverte."); setTimeout(render, 250); } return; }
   if (d.livre) { cpSet(d.livre, l => ({ ...l, livre:t.checked, dateLivraison:t.checked ? (l.dateLivraison || today()) : l.dateLivraison })); return; }
   if (d.cprecue) { cpSet(d.cprecue, l => ({ ...l, preuveRecue:t.checked })); return; }
@@ -3704,6 +3880,9 @@ document.addEventListener("input", e => {
   if (d.lq) { S.ui.q[d.lq] = t.value; const pos = t.selectionStart; render(); const n = $(`[data-lq="${d.lq}"]`); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } return; }
   if (t.id === "sq") { searchRun(t.value); return; }
   if (d.agence) { const a = AGC(); a.agence[d.agence] = t.value; putItem("cfg-agence", a); return; }
+  if (d.em) { const k = d.em; if (["parJour", "h1", "h2"].includes(k)) { const v = num(t.value), lim = k === "parJour" ? [1, CMP.jourMax] : [0, 23]; if (v !== null && v >= lim[0] && v <= lim[1]) emSet(k, Math.round(v)); } else emSet(k, k === "clientId" || k === "expediteur" || k === "desinscription" ? t.value.trim() : t.value); return; }
+  if (d.cmptpl) { cmpTpl(t, false); return; }
+  if (d.cmpf !== undefined && t.matches("[data-cmpf]") && t.type !== "checkbox" && t.tagName !== "SELECT") { cmpField(t, false); return; }
   if (d.club) { const a = AGC(); a.club[d.club] = d.club === "seuil" ? num(t.value) : t.value; putItem("cfg-agence", a); return; }
   if (d.cat && t.type !== "checkbox") { const [ref, k] = d.cat.split("|"); if (k === "prix") { const v = num(t.value); if (v !== null && v >= 0) catSet(ref, k, v); } else catSet(ref, k, t.value); return; }
   if (ENT && d.ek && t.type !== "checkbox" && t.tagName !== "SELECT") { const v = d.et === "num" ? num(t.value) : d.et === "pct" ? (num(t.value) === null ? null : num(t.value) / 100) : t.value; ENT.r.rep[d.ek] = v; entTouch(); entLive(); return; }
@@ -4055,6 +4234,280 @@ function catSet(ref, k, v) {
   const r = S.items[CATID], lignes = { ...(r?.lignes || {}) }, l = { ...(lignes[ref] || {}) }; l[k] = typeof v === "string" ? noDash(v) : v; lignes[ref] = l;
   putItem(CATID, { id:CATID, o:"_catalogue", lignes, created:r?.created });
 }
+/* ═════════ Campagnes d'e-mails (v2.5.0) : modèle, destinataires, aperçu, envoi par l'API Gmail ═════════
+   Cahier des charges : claude/Partenarium_CRM_campagnes_email_cahier_des_charges.md. Un e-mail par destinataire, jamais de copie cachée,
+   aucune image ni pixel de suivi. Le jeton Google reste en mémoire (1 heure) et n'est jamais enregistré ni synchronisé. */
+const EMID = "cfg-email";
+const EM0 = { clientId:"", expediteur:"bastien.vidal@partenarium.fr", nomExp:"Bastien Vidal - Partenarium", desinscription:"contact@partenarium.fr", rdv:"https://calendar.app.google/Q2rnE3o95qcnErxm7", plaqP:"", plaqE:"",
+  signature:"Bastien Vidal\nPartenarium - partenariats sportifs\nbastien.vidal@partenarium.fr", parJour:CMP.jourDef, h1:CMP.h1, h2:CMP.h2 };
+const EMC = () => { const r = S.items[EMID] || {}, o = { ...EM0 }; Object.keys(EM0).forEach(k => { if (r[k] !== undefined && r[k] !== null && r[k] !== "") o[k] = r[k]; }); return o; };
+const emReg = e => ({ rdv:e.rdv, plaqP:e.plaqP, plaqE:e.plaqE, signature:e.signature, parJour:e.parJour, h1:e.h1, h2:e.h2 });
+function emSet(k, v) { const r = S.items[EMID]; putItem(EMID, { ...(r || {}), id:EMID, o:"_email", [k]:typeof v === "string" ? noDash(v) : v, created:r?.created }); }
+const DEV = (() => { let d = lsGet(CONFIG.key + ":dev"); if (!d) { d = uid(); lsSet(CONFIG.key + ":dev", d); } return d; })();
+const CMP_ST = { "Brouillon":"var(--gray)", "En cours":"var(--blue)", "En pause":"var(--orange)", "Terminée":"var(--green)" };
+const ROW_ST = { "Prêt":"var(--blue)", "À compléter":"var(--orange)", "Exclu":"var(--gray)", "Envoyé":"var(--green)", "Échec":"var(--red)" };
+const RET_ST = { "Répondu":"var(--green)", "Stop":"var(--red)", "Adresse invalide":"var(--orange)" };
+const cmpAll = () => all("_campagne").sort((a, b) => (b.created || 0) - (a.created || 0));
+const cmpActs = () => all("act").filter(a => a.cmp);
+const cmpPub = c => c.public === "entreprises" ? "entreprise" : "porteur";
+const cmpModele = c => ({ objet:c.objet || "", corps:c.corps || "", public:c.public || "" });
+function cmpCtx(c) {
+  const envois = {}, invalides = new Set(), q = norm(c.filtre || ""), b = c.bassin || "";
+  cmpActs().forEach(a => { const e = emailNorm(a.email); if (!e) return; if (a.retour === "Adresse invalide") invalides.add(e); if (a.cmp !== c.id && (!envois[e] || a.date > envois[e])) envois[e] = a.date; });
+  const structures = all(cmpPub(c)).filter(s => (!b || s.bassin === b) && (!q || norm([s.nom, s.ville, s.discipline, s.niveau, s.type, s.secteur, s.taille, s.federation, s.codeNaf].join(" ")).includes(q)))
+    .sort((x, y) => String(x.nom || "").localeCompare(String(y.nom || ""), "fr"));
+  return { structures, contacts:all("contact"), envois, invalides, retires:new Set(c.retires || []), reg:emReg(EMC()), today:today(), nafExclu, oppsOuvertes:id => all("opp").some(o => o.entreprise === id && isOpen(o)), avance:!!c.avance };
+}
+/* Brouillon : liste calculée en direct ; une fois lancée : liste figée (seuls les « Prêt » sont gardés) */
+const cmpListe = c => c.statut !== "Brouillon" && c.dest ? c.dest : c.public ? cmpDestinataires(cmpModele(c), cmpCtx(c)) : [];
+function cmpMsgFor(c, row) { const s = get(row.sid), k = row.cid ? get(row.cid) : null; return s ? cmpMessage(cmpModele(c), cmpVals(s, k, c.public, emReg(EMC()))) : null; }
+const cmpSentTs = () => cmpActs().map(a => a.ts).filter(Boolean).concat(cmpAll().flatMap(c => c.essaiTs || []));
+
+/* ── Connexion à Google (OAuth, flux « implicite » sans bibliothèque externe) : fenêtre Google, retour sur oauth.html,
+   qui renvoie la réponse à cette page (message à la fenêtre d'origine et canal « partcrm-oauth » du même site) ── */
+const GTOK = { t:"", exp:0, email:"", wait:null };
+const gOk = () => !!GTOK.t && Date.now() < GTOK.exp - 120000;
+function gAuth() {
+  const e = EMC(); if (!e.clientId.trim()) return Promise.reject(new Error("Identifiant client Google absent : Réglages › E-mails."));
+  if (GTOK.wait) GTOK.wait(new Error("Nouvelle connexion demandée."));
+  const state = uid() + uid(), redir = new URL("oauth.html", location.href.split("#")[0]).href;
+  const url = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id:e.clientId.trim(), redirect_uri:redir, response_type:"token", scope:"https://www.googleapis.com/auth/gmail.send email", include_granted_scopes:"true", login_hint:e.expediteur, state });
+  const w = window.open(url, "partcrm-google", "width=520,height=680");
+  if (!w) return Promise.reject(new Error("Fenêtre bloquée par le navigateur : autorisez les fenêtres pour ce site, puis recommencez."));
+  return new Promise((res, rej) => {
+    let done = false; const bc = "BroadcastChannel" in window ? new BroadcastChannel("partcrm-oauth") : null;
+    const fin = (err, v) => { if (done) return; done = true; clearTimeout(to); try { bc && bc.close(); } catch {} removeEventListener("message", onMsg); GTOK.wait = null; err ? rej(err) : res(v); };
+    const take = h => {
+      const p = new URLSearchParams(String(h || "").replace(/^#/, "")); if (p.get("state") !== state) return;
+      if (p.get("error")) return fin(new Error(p.get("error") === "access_denied" ? "Connexion refusée dans la fenêtre Google." : "Réponse de Google : " + p.get("error")));
+      const t = p.get("access_token"); if (!t) return;
+      GTOK.t = t; GTOK.exp = Date.now() + (+p.get("expires_in") || 3600) * 1000; try { w.close(); } catch {} fin(null, t);
+    };
+    const onMsg = ev => { if (ev.origin === location.origin && ev.data && ev.data.partcrmOauth) take(ev.data.hash); };
+    addEventListener("message", onMsg); if (bc) bc.onmessage = ev => { if (ev.data && ev.data.partcrmOauth) take(ev.data.hash); };
+    const to = setTimeout(() => fin(new Error("Délai dépassé : recommencez la connexion.")), 300000);
+    GTOK.wait = err => fin(err);
+  }).then(async t => {
+    const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers:{ Authorization:"Bearer " + t } }), j = r.ok ? await r.json() : {};
+    GTOK.email = emailNorm(j.email);
+    if (GTOK.email !== emailNorm(e.expediteur)) { GTOK.t = ""; GTOK.exp = 0; throw new Error(`Compte connecté : ${j.email || "inconnu"}. Connectez-vous avec ${e.expediteur}.`); }
+    return t;
+  });
+}
+async function gSend(raw) {
+  let r;
+  try { r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method:"POST", headers:{ Authorization:"Bearer " + GTOK.t, "Content-Type":"application/json" }, body:JSON.stringify({ raw }) }); }
+  catch (e) { const err = new Error("pas de réseau"); err.code = "reseau"; throw err; }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  const why = (j.error?.errors?.[0]?.reason || "") + " " + (j.error?.status || "") + " " + (j.error?.message || ""), err = new Error(j.error?.message || "erreur " + r.status);
+  err.code = r.status === 401 ? "auth" : r.status === 429 || /ratelimit|dailylimit|quota|limit exceeded|RESOURCE_EXHAUSTED/i.test(why) ? "quota" : r.status === 400 ? "adresse" : r.status === 403 ? "droits" : "reseau";
+  throw err;
+}
+
+/* ── Moteur d'envoi : un seul appareil envoie (verrou « appareil ») ; chaque envoi crée une activité d'identifiant fixe,
+   ce qui empêche tout second envoi au même destinataire, même après une synchronisation entre appareils ── */
+const RUN = { id:"", timer:0, next:0, msg:"", msgId:"", busy:false, wake:null };
+const cmpSave = c => putItem(c.id, c);
+async function wakeOn() { try { if (!RUN.wake && navigator.wakeLock && document.visibilityState === "visible") { RUN.wake = await navigator.wakeLock.request("screen"); RUN.wake.addEventListener("release", () => { RUN.wake = null; }); } } catch {} }
+function wakeOff() { try { RUN.wake && RUN.wake.release(); } catch {} RUN.wake = null; }
+function cmpPause(msg) {
+  const c = get(RUN.id || RUN.msgId); if (c && c.statut === "En cours" && c.appareil === DEV) cmpSave({ ...c, statut:"En pause" });
+  clearTimeout(RUN.timer); RUN.timer = 0; RUN.next = 0; RUN.msgId = c ? c.id : ""; RUN.id = ""; RUN.msg = msg || ""; wakeOff(); cmpRefresh(); if (msg) toast(msg);
+}
+function cmpTick() {
+  clearTimeout(RUN.timer); RUN.timer = 0;
+  const c = get(RUN.id); if (!c || c.statut !== "En cours" || c.appareil !== DEV) { RUN.id = ""; cmpRefresh(); return; }
+  const rows = c.dest || [], i = rows.findIndex(r => r.statut === "Prêt");
+  if (i < 0) { cmpSave({ ...c, statut:"Terminée", fin:Date.now() }); RUN.id = ""; RUN.msg = ""; RUN.next = 0; wakeOff(); toast("Campagne terminée : tous les e-mails sont partis."); cmpRefresh(); return; }
+  const p = cmpPlan(Date.now(), cmpSentTs(), EMC());
+  if (!p.ok) { RUN.msgId = c.id; RUN.msg = p.raison + (p.reprise ? ` : reprise vers ${new Date(p.reprise).toLocaleString("fr-FR", { weekday:"long", hour:"2-digit", minute:"2-digit" })}` : "") + ". Laissez cet onglet ouvert, ou mettez en pause et reprenez plus tard."; RUN.next = 0; RUN.timer = setTimeout(cmpTick, 60000); cmpRefresh(); return; }
+  if (!gOk()) { cmpPause("Connexion à Google expirée (elle dure une heure) : cliquez sur « Reprendre » pour vous reconnecter."); return; }
+  RUN.msg = ""; cmpSendRow(c, i).then(() => { if (RUN.id !== c.id) return; RUN.next = Date.now() + p.attente; RUN.timer = setTimeout(cmpTick, p.attente); cmpRefresh(); });
+}
+async function cmpSendRow(c0, i) {
+  RUN.busy = true; cmpRefresh();
+  const row = c0.dest[i], s = get(row.sid), aid = `act-cmp-${c0.id}-${row.sid}`;
+  const done = upd => { const c = get(c0.id); if (!c) return; const dest = c.dest.slice(); dest[i] = { ...dest[i], ...upd }; cmpSave({ ...c, dest }); };
+  try {
+    if (S.items[aid]) { done({ statut:"Envoyé", env:S.items[aid].ts || Date.now() }); return; }
+    /* Contrôle au moment de l'envoi : la fiche a pu changer depuis le lancement (opposition, adresse, relation, case vide) */
+    const chk = s ? cmpDestinataires(cmpModele(c0), { ...cmpCtx(c0), structures:[s], retires:new Set() })[0] : null;
+    if (!chk || chk.statut !== "Prêt") { done({ statut:chk && chk.statut === "À compléter" ? "À compléter" : "Exclu", raison:chk ? chk.raison : "Fiche supprimée" }); return; }
+    const e = EMC(), m = cmpMsgFor(c0, chk);
+    const j = await gSend(cmpRaw({ de:e.expediteur, deNom:e.nomExp, a:chk.email, aNom:chk.contact || s.nom || "", objet:m.objet, corps:m.corps, stop:e.desinscription })), ts = Date.now();
+    putItem(aid, { id:aid, o:"act", type:"E-mail", sujet:noDash(`Campagne « ${c0.nom || "sans nom"} » : ${m.objet}`), date:today(), statut:"Fait", priorite:"Normale", lie:row.sid, contact:chk.cid || "", description:m.corps, cmp:c0.id, email:chk.email, ts, gid:j.id || "", thread:j.threadId || "" });
+    if (c0.suivi !== false) cmpSuivi(c0, s);
+    done({ statut:"Envoyé", env:ts, email:chk.email, cid:chk.cid, contact:chk.contact, raison:"" });
+  } catch (err) {
+    if (err.code === "auth") { GTOK.t = ""; cmpPause("Google a refusé l'envoi (connexion expirée) : cliquez sur « Reprendre » pour vous reconnecter."); }
+    else if (err.code === "quota") cmpPause("Limite d'envoi de Google atteinte : reprenez demain (" + err.message + ").");
+    else if (err.code === "droits") cmpPause("Envoi refusé par Google (" + err.message + ") : vérifiez que l'API Gmail est activée dans Google Cloud (Réglages › E-mails).");
+    else if (err.code === "adresse") done({ statut:"Échec", raison:"Refusé par Gmail : " + err.message });
+    else cmpPause("Envoi interrompu (réseau ou panne chez Google) : cliquez sur « Reprendre » quand la connexion est revenue.");
+  } finally { RUN.busy = false; }
+}
+/* Suite donnée à l'envoi : porteur « Identifié » passé à « Contacté » avec relance à J+10 ; entreprise : tâche de relance à J+10 */
+function cmpSuivi(c, s) {
+  const j10 = addDays(today(), 10);
+  if (s.o === "porteur") { if (["Identifié", ""].includes(s.relation || "")) putItem(s.id, { ...s, relation:"Contacté", relance:s.relance && s.relance < j10 ? s.relance : j10 }); }
+  else { const tid = `act-cmprel-${c.id}-${s.id}`; if (!S.items[tid]) putItem(tid, { id:tid, o:"act", type:"Tâche", sujet:noDash(`Relancer ${s.nom || "l'entreprise"} (campagne « ${c.nom || "sans nom"} »)`), date:j10, statut:"À faire", priorite:"Normale", lie:s.id, description:"Pas de réponse au premier e-mail ? Une relance courte, puis on arrête." }); }
+}
+async function cmpEssai(id) {
+  const c = get(id); if (!c) return;
+  const rows = cmpListe(c).filter(r => r.statut === "Prêt").slice(0, 3); if (!rows.length) { toast("Aucun destinataire prêt pour l'essai."); return; }
+  try {
+    if (!gOk()) await gAuth();
+    const e = EMC(), ts = [];
+    for (const r of rows) {
+      const m = cmpMsgFor(c, r);
+      await gSend(cmpRaw({ de:e.expediteur, deNom:e.nomExp, a:e.expediteur, aNom:e.nomExp, objet:"[ESSAI] " + m.objet, corps:`ESSAI : cet e-mail partira à ${r.email} (${r.nom}${r.contact ? ", " + r.contact : ""}).\n\n` + m.corps, stop:e.desinscription }));
+      ts.push(Date.now());
+    }
+    const c2 = get(id); cmpSave({ ...c2, essai:Date.now(), essaiTs:(c2.essaiTs || []).concat(ts) });
+    toast(`${ts.length} e-mail${ts.length > 1 ? "s" : ""} d'essai envoyé${ts.length > 1 ? "s" : ""} à ${e.expediteur} : relisez-les dans Gmail.`); cmpRefresh();
+  } catch (err) { toast("Essai non envoyé : " + err.message); cmpRefresh(); }
+}
+async function cmpLancer(id) {
+  const c = get(id); if (!c) return;
+  const l = cmpListe(c), ok = l.filter(r => r.statut === "Prêt"), aComp = l.filter(r => r.statut === "À compléter").length, e = EMC(), cap = Math.min(CMP.jourMax, Math.max(1, +e.parJour || CMP.jourDef));
+  if (!ok.length) { toast("Aucun destinataire prêt."); return; }
+  if (!c.essai) { toast("Envoyez d'abord l'essai et relisez-le."); return; }
+  try { if (!gOk()) await gAuth(); } catch (err) { toast(err.message); return; }   // la fenêtre Google s'ouvre avant la question : un navigateur bloque une fenêtre ouverte après une boîte de dialogue
+  if (!confirm(`Envoyer ${ok.length} e-mail${ok.length > 1 ? "s" : ""} personnalisé${ok.length > 1 ? "s" : ""}, un par un, ${cap} au plus par 24 heures, du lundi au vendredi de ${e.h1} h à ${e.h2} h (environ ${Math.ceil(ok.length / cap)} jour${Math.ceil(ok.length / cap) > 1 ? "s" : ""} ouvré${Math.ceil(ok.length / cap) > 1 ? "s" : ""}) ?${aComp ? `\n\n${aComp} destinataire${aComp > 1 ? "s" : ""} « à compléter » ne recevr${aComp > 1 ? "ont" : "a"} rien : complétez les fiches avant de lancer si vous voulez les inclure.` : ""}\n\nGardez cet onglet ouvert : l'envoi s'arrête si la page est fermée et reprend quand vous cliquez sur « Reprendre ».`)) return;
+  const ex = {}; l.filter(r => r.statut !== "Prêt").forEach(r => { const k = r.statut === "À compléter" ? "À compléter" : r.raison.replace(/ le \d\d\/\d\d\/\d{4}$/, ""); ex[k] = (ex[k] || 0) + 1; });
+  cmpSave({ ...get(id), statut:"En cours", appareil:DEV, lance:Date.now(), dest:ok.map(r => ({ sid:r.sid, cid:r.cid, email:r.email, nom:r.nom, contact:r.contact, statut:"Prêt" })), exclus:ex });
+  RUN.id = id; RUN.msgId = id; RUN.msg = ""; wakeOn(); cmpTick();
+}
+async function cmpReprendre(id) {
+  const c = get(id); if (!c) return;
+  try { if (!gOk()) await gAuth(); } catch (err) { toast(err.message); return; }
+  if (c.appareil && c.appareil !== DEV && c.statut === "En cours" && !confirm("Cette campagne est en cours d'envoi sur un autre appareil. La reprendre ici arrête l'envoi là-bas à la prochaine synchronisation. Continuer ?")) return;
+  cmpSave({ ...get(id), statut:"En cours", appareil:DEV }); RUN.id = id; RUN.msgId = id; RUN.msg = ""; wakeOn(); cmpTick();
+}
+/* Retour d'un destinataire : réponse, « stop » (opposition enregistrée sur la fiche), adresse invalide */
+function cmpRetour(aid, v) {
+  const a = get(aid); if (!a) return;
+  const nv = a.retour === v ? "" : v; putItem(aid, { ...a, retour:nv, retourLe:nv ? today() : "" });
+  if (nv === "Stop") {
+    const s = get(a.lie); if (s && !s.opposition) putItem(s.id, { ...s, opposition:true, oppositionDate:today() });
+    const k = get(a.contact); if (k && !k.opposition) putItem(k.id, { ...k, opposition:true });
+    toast("Opposition enregistrée : plus aucun e-mail de prospection à cette structure.");
+  } else if (nv === "Répondu") { const k = get(a.contact); if (k) putItem(k.id, { ...k, dernierContact:today() }); toast("Réponse notée. Pensez à faire avancer la fiche."); }
+  else if (nv === "Adresse invalide") toast("Adresse notée invalide : elle sera écartée des prochaines campagnes. Corrigez la fiche si vous trouvez la bonne.");
+  cmpRefresh();
+}
+function cmpRefresh() {
+  const { p } = route(); if (!["campagnes", "campagne"].includes(p[0])) return;
+  const a = document.activeElement; if (a && a.closest && a.closest("#app") && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) { cmpLive(); return; }
+  const y = scrollY; render(); scrollTo(0, y);
+}
+function cmpLive() { const n = $("#cmpnext"); if (n) n.textContent = cmpNextTxt(); }
+const cmpNextTxt = () => RUN.busy ? "Envoi en cours…" : RUN.next ? `Prochain envoi dans ${Math.max(0, Math.round((RUN.next - Date.now()) / 1000))} s` : "";
+setInterval(() => { if (RUN.id && RUN.next) cmpLive(); }, 1000);
+addEventListener("beforeunload", e => { if (RUN.id) { e.preventDefault(); e.returnValue = ""; } });
+document.addEventListener("visibilitychange", () => { if (RUN.id && document.visibilityState === "visible") wakeOn(); });
+function cmpNew(from) {
+  const id = "cmp-" + uid(), src = from ? get(from) : null;
+  putItem(id, { id, o:"_campagne", nom:src ? `${src.nom} (vague suivante)` : `Campagne du ${dfr(today())}`, statut:"Brouillon", modele:src?.modele || "", objet:src?.objet || "", public:src?.public || "", corps:src?.corps || "", filtre:src?.filtre || "", bassin:src?.bassin || "", avance:false, suivi:src ? src.suivi !== false : true });
+  location.hash = "#/campagne/" + id;
+}
+
+/* ── Écrans ── */
+function vCampagnes() {
+  const l = cmpAll(), acts = cmpActs(), e = EMC();
+  const st = c => { const a = acts.filter(x => x.cmp === c.id); return { env:a.length, rep:a.filter(x => x.retour === "Répondu").length, stop:a.filter(x => x.retour === "Stop").length, tot:c.dest ? c.dest.length : null }; };
+  return `<div class="lhead"><div class="t"><span class="lbl">Prospection</span><h1>Campagnes d'e-mails<span class="cnt">${nb(l.length)}</span></h1></div><button class="btn pri" data-cmpnew="1">${svg("plus", 2.2)}<span>Nouvelle campagne</span></button></div>
+  ${!e.clientId ? `<div class="alert info"><div style="flex:1"><b>Une configuration à faire une seule fois.</b> Pour envoyer depuis le CRM avec votre adresse ${esc(e.expediteur)}, créez l'accès Google (10 minutes) : <a href="#/reglages?s=email">Réglages › E-mails</a>. En attendant, vous pouvez déjà préparer une campagne et vérifier la liste des destinataires.</div></div>` : ""}
+  ${l.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Campagne</th><th>Public</th><th>Statut</th><th class="n">Envoyés</th><th class="n">Réponses</th><th class="n">Stop</th><th>Créée le</th></tr></thead><tbody>${l.map(c => { const s = st(c); return `<tr data-href="#/campagne/${c.id}"><td><b>${esc(c.nom || "Sans nom")}</b></td><td>${c.public === "entreprises" ? "Entreprises" : c.public === "porteurs" ? "Porteurs" : ""}</td><td><span class="pill" style="--c:${CMP_ST[c.statut] || "var(--gray)"}">${esc(c.statut)}</span></td><td class="n">${nb(s.env)}${s.tot !== null ? " / " + nb(s.tot) : ""}</td><td class="n">${nb(s.rep)}</td><td class="n">${nb(s.stop)}</td><td>${dfr(ymd(new Date(c.created || Date.now())))}</td></tr>`; }).join("")}</tbody></table></div>
+  <div class="cards">${l.map(c => { const s = st(c); return `<div class="lcard" data-href="#/campagne/${c.id}"><span class="oico" style="--c:${CMP_ST[c.statut] || "var(--gray)"};width:34px;height:34px">${svg("campagne", 2)}</span><div class="t"><b>${esc(c.nom || "Sans nom")}</b><span>${esc([c.statut, `${nb(s.env)}${s.tot !== null ? " / " + nb(s.tot) : ""} envoyés`, s.rep ? nb(s.rep) + " réponses" : ""].filter(Boolean).join(" · "))}</span></div></div>`; }).join("")}</div>`
+  : `<div class="card"><div class="empty">${FOX}Aucune campagne pour l'instant.<br>Collez le modèle écrit par la Communication et le Marketing : le CRM fait un e-mail personnalisé par structure.<br><br><button class="btn pri" data-cmpnew="1">Nouvelle campagne</button></div></div>`}`;
+}
+const cmpPill = (v, map) => `<span class="pill" style="--c:${map[v] || "var(--gray)"}">${esc(v)}</span>`;
+function vCampagne(id) {
+  const c = get(id); if (!c || c.o !== "_campagne") return `<div class="card"><div class="empty">${FOX}Campagne introuvable.<br><br><a class="btn" href="#/campagnes">Retour aux campagnes</a></div></div>`;
+  const e = EMC(), br = c.statut === "Brouillon", l = cmpListe(c), m = cmpModele(c), lint = cmpLint(m), parse = c.modele ? cmpParse(c.modele).err : [];
+  const n = k => l.filter(r => r.statut === k).length, prets = l.filter(r => ["Prêt", "À compléter", "Envoyé"].includes(r.statut));
+  const cap = Math.min(CMP.jourMax, Math.max(1, +e.parJour || CMP.jourDef)), acts = cmpActs().filter(a => a.cmp === c.id).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const ici = c.appareil === DEV, actif = RUN.id === c.id, ailleurs = c.statut === "En cours" && !ici;
+  /* 1. Modèle */
+  const s1 = br ? `<div class="ff"><div class="fld"><label for="cmp-nom">Nom de la campagne</label><input id="cmp-nom" data-cmpf="nom" value="${esc(c.nom || "")}" autocomplete="off"></div>
+      <div class="fld"><label for="cmp-public">Public</label><select id="cmp-public" data-cmpf="public"><option value="">Choisir</option><option value="porteurs"${c.public === "porteurs" ? " selected" : ""}>Porteurs de projet</option><option value="entreprises"${c.public === "entreprises" ? " selected" : ""}>Entreprises</option></select><div class="help">Repris de la ligne « Public : » du modèle.</div></div>
+      <div class="fld wide"><label for="cmptpl">Modèle (Communication et Marketing)</label><textarea id="cmptpl" data-cmptpl="${c.id}" rows="16" spellcheck="true" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:19px" placeholder="Objet : {{structure}} et le partenariat sportif&#10;Public : porteurs&#10;---&#10;{{bonjour}},&#10;&#10;[[{{accroche}}]]&#10;…">${esc(c.modele || "")}</textarea>
+      <div class="help">Format : « Objet : … », « Public : porteurs » ou « Public : entreprises », une ligne « --- », puis le texte. {{case}} est remplacée par la fiche ; [[ … ]] disparaît si une case qu'il contient est vide. La signature et le pied d'information RGPD sont ajoutés tout seuls.</div></div></div>
+      <div class="chips" style="margin-top:8px" aria-label="Cases disponibles">${CMP_TAGS.map(t => `<button type="button" class="chipbtn" style="min-height:30px;padding:4px 10px;font-size:13px" data-cmptag="{{${t}}}">{{${t}}}</button>`).join("")}<button type="button" class="chipbtn" style="min-height:30px;padding:4px 10px;font-size:13px" data-cmptag="[[ ]]">[[ … ]]</button></div>`
+    : `<div class="kv"><span>Objet</span><b>${esc(c.objet)}</b></div><div class="kv"><span>Public</span><b>${c.public === "entreprises" ? "Entreprises" : "Porteurs de projet"}</b></div><pre class="cmpmsg">${esc(c.corps)}</pre>`;
+  const warn = [...parse.filter(w => !(c.public && /Public/.test(w))), ...lint], bloq = !c.objet || !c.public || !String(c.corps || "").trim();
+  /* 2. Destinataires */
+  const bassins = [...new Set(all(cmpPub(c)).map(s => s.bassin).filter(Boolean))].sort();
+  const raisons = {}; l.filter(r => r.statut === "Exclu").forEach(r => { const k = r.raison.replace(/ le \d\d\/\d\d\/\d{4}$/, ""); raisons[k] = (raisons[k] || 0) + 1; });
+  const rowsT = (br ? l.filter(r => r.statut !== "Exclu" || r.raison === "Retiré de cette campagne") : l).slice(0, 600);
+  const rowAct = r => br ? (r.statut === "Exclu" && r.raison === "Retiré de cette campagne" ? `<button type="button" class="btn sm" data-cmpret="${c.id}|${r.sid}">Remettre</button>` : `<button type="button" class="btn sm" data-cmpret="${c.id}|${r.sid}">Retirer</button>`) : "";
+  const s2 = `${br ? `<div class="ff" style="margin-bottom:10px"><div class="fld"><label for="cmp-filtre">Filtrer (nom, ville, discipline, secteur, NAF…)</label><input id="cmp-filtre" data-cmpf="filtre" value="${esc(c.filtre || "")}" autocomplete="off" placeholder="Ex. handball, Avignon, 47.11"></div>
+      <div class="fld"><label for="cmp-bassin">Bassin</label><select id="cmp-bassin" data-cmpf="bassin"><option value="">Tous</option>${bassins.map(b => `<option${c.bassin === b ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></div></div>
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" data-cmpf="avance" ${c.avance ? "checked" : ""}> Inclure les structures déjà en relation (porteur au-delà d'« Identifié », entreprise avec une opportunité ouverte)</label>` : ""}
+    <div class="chips" style="margin-bottom:10px">${br ? `<span class="chip">Prêts <b>${nb(n("Prêt"))}</b></span><span class="chip">À compléter <b>${nb(n("À compléter"))}</b></span><span class="chip">Exclus <b>${nb(n("Exclu"))}</b></span>` : `<span class="chip">Envoyés <b>${nb(n("Envoyé"))}</b></span><span class="chip">Restants <b>${nb(n("Prêt"))}</b></span>${n("Échec") ? `<span class="chip">Échecs <b>${nb(n("Échec"))}</b></span>` : ""}${n("Exclu") + n("À compléter") ? `<span class="chip">Écartés à l'envoi <b>${nb(n("Exclu") + n("À compléter"))}</b></span>` : ""}`}</div>
+    ${br && Object.keys(raisons).length ? `<details class="small" style="margin-bottom:10px"><summary>Pourquoi ${nb(n("Exclu"))} structure${n("Exclu") > 1 ? "s sont exclues" : " est exclue"}</summary><ul style="margin:6px 0 0;padding-left:18px">${Object.entries(raisons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)} : ${nb(v)}</li>`).join("")}</ul></details>` : ""}
+    ${!br && c.exclus && Object.keys(c.exclus).length ? `<details class="small" style="margin-bottom:10px"><summary>Écartés au lancement</summary><ul style="margin:6px 0 0;padding-left:18px">${Object.entries(c.exclus).map(([k, v]) => `<li>${esc(k)} : ${nb(v)}</li>`).join("")}</ul></details>` : ""}
+    ${rowsT.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Structure</th><th>Destinataire</th><th>Adresse</th><th>Statut</th><th>Détail</th>${br ? "<th></th>" : ""}</tr></thead><tbody>${rowsT.map(r => `<tr><td><a href="#/r/${r.sid}">${esc(r.nom)}</a></td><td>${esc(r.contact || (r.email ? "Adresse de la structure" : ""))}</td><td class="small">${esc(r.email)}</td><td>${cmpPill(r.statut, ROW_ST)}</td><td class="small">${esc(r.raison || (r.env ? new Date(r.env).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : ""))}</td>${br ? `<td>${rowAct(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>
+    <div class="cards">${rowsT.map(r => `<div class="lcard" data-href="#/r/${r.sid}"><div class="t"><b>${esc(r.nom)}</b><span>${esc([r.statut, r.contact, r.email, r.raison].filter(Boolean).join(" · "))}</span></div></div>`).join("")}</div>
+    ${l.length > rowsT.length && !br ? `<p class="tiny">${nb(l.length - rowsT.length)} lignes de plus non affichées.</p>` : ""}` : `<div class="empty small">${c.public ? "Aucune structure ne correspond." : "Choisissez le public ou collez le modèle."}</div>`}`;
+  /* 3. Aperçu */
+  const pi = Math.max(0, Math.min((S.ui.cmpPrev || 0), prets.length - 1)), pr = prets[pi], msg = pr ? cmpMsgFor(c, pr) : null;
+  const s3 = pr && msg ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><button type="button" class="btn sm" data-cmpprev="-1" ${pi ? "" : "disabled"} aria-label="Précédent">‹</button><span class="small">${nb(pi + 1)} / ${nb(prets.length)} · <a href="#/r/${pr.sid}">${esc(pr.nom)}</a></span><button type="button" class="btn sm" data-cmpprev="1" ${pi < prets.length - 1 ? "" : "disabled"} aria-label="Suivant">›</button></div>
+    ${msg.manque.length ? `<div class="alert warn"><div><b>À compléter :</b> ${msg.manque.map(k => `{{${esc(k)}}}`).join(", ")} vide${msg.manque.length > 1 ? "s" : ""} pour cette structure (fiche ou Réglages › E-mails). Cet e-mail ne partira pas tant que ce n'est pas rempli.</div></div>` : ""}
+    <div class="kv"><span>De</span><b>${esc(e.nomExp)} &lt;${esc(e.expediteur)}&gt;</b></div><div class="kv"><span>À</span><b>${esc(pr.contact ? pr.contact + " " : "")}&lt;${esc(pr.email)}&gt;</b></div><div class="kv"><span>Objet</span><b>${esc(msg.objet)}</b></div>
+    <pre class="cmpmsg">${esc(msg.corps)}</pre>` : `<div class="empty small">L'aperçu apparaît quand au moins un destinataire est prêt.</div>`;
+  /* 4. Envoi */
+  const fini = n("Envoyé"), tot = c.dest ? c.dest.length : n("Prêt"), pc = tot ? Math.round(fini / tot * 100) : 0;
+  const btns = [];
+  if (!e.clientId) btns.push(`<a class="btn" href="#/reglages?s=email">Configurer l'accès Google</a>`);
+  else {
+    if (!gOk()) btns.push(`<button type="button" class="btn" data-gauth="1">Se connecter à Google</button>`);
+    if (br) { btns.push(`<button type="button" class="btn" data-cmpessai="${c.id}" ${n("Prêt") ? "" : "disabled"}>Envoyer l'essai (3 e-mails à moi)</button>`); btns.push(`<button type="button" class="btn pri" data-cmplance="${c.id}" ${n("Prêt") && c.essai && !bloq ? "" : "disabled"}>Lancer la campagne</button>`); }
+    else if (c.statut === "En cours" && actif) btns.push(`<button type="button" class="btn" data-cmppause="${c.id}">Mettre en pause</button>`);
+    else if (c.statut === "En pause" || (c.statut === "En cours" && !actif)) btns.push(`<button type="button" class="btn pri" data-cmpreprise="${c.id}">Reprendre${ailleurs ? " sur cet appareil" : ""}</button>`);
+  }
+  const s4 = `<div class="kv"><span>Expéditeur</span><b>${esc(e.expediteur)}</b></div>
+    <div class="kv"><span>Rythme</span><b>${nb(cap)} au plus par 24 h · lundi à vendredi, ${e.h1} h à ${e.h2} h · ${CMP.minS} à ${CMP.maxS} s entre deux e-mails</b></div>
+    ${br ? `<div class="kv"><span>Durée estimée</span><b>${n("Prêt") ? `${nb(Math.ceil(n("Prêt") / cap))} jour${Math.ceil(n("Prêt") / cap) > 1 ? "s" : ""} ouvré${Math.ceil(n("Prêt") / cap) > 1 ? "s" : ""}` : "-"}</b></div>
+    <div class="kv"><span>Essai relu</span><b>${c.essai ? "envoyé le " + new Date(c.essai).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "à faire avant de lancer"}</b></div>` : `<div style="margin:10px 0 4px" class="small">${nb(fini)} envoyé${fini > 1 ? "s" : ""} sur ${nb(tot)}</div><div class="progress" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pc}%;background:var(--green)"></i></div>`}
+    <div class="kv"><span>Compte Google</span><b style="color:${gOk() ? "var(--green)" : "var(--tx3)"}">${gOk() ? "connecté (" + esc(GTOK.email) + ")" : "non connecté"}</b></div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" data-cmpf="suivi" ${c.suivi !== false ? "checked" : ""} ${br ? "" : "disabled"}> Après l'envoi : porteur « Identifié » passé à « Contacté » avec relance à J+10 ; entreprise : tâche de relance à J+10</label>
+    ${ailleurs ? `<div class="alert info"><div>Envoi en cours sur un autre appareil. Cet écran se met à jour à chaque synchronisation.</div></div>` : ""}
+    ${RUN.msgId === c.id && RUN.msg ? `<div class="alert warn"><div>${esc(RUN.msg)}</div></div>` : ""}
+    ${actif ? `<p class="small" id="cmpnext" style="margin:8px 0">${cmpNextTxt()}</p><p class="tiny">Gardez cet onglet ouvert et l'ordinateur allumé. Vous pouvez travailler dans d'autres onglets.</p>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${btns.join("")}</div>`;
+  /* 5. Suivi des réponses */
+  const s5 = acts.length ? `<p class="tiny" style="margin-top:0">Les réponses arrivent dans Gmail. Notez-les ici : « Stop » enregistre l'opposition sur la fiche, « Adresse invalide » écarte l'adresse des prochaines campagnes.</p><div class="tablewrap"><table class="list"><thead><tr><th>Envoyé le</th><th>Structure</th><th>Adresse</th><th>Retour</th></tr></thead><tbody>${acts.slice(0, 500).map(a => `<tr><td class="small">${new Date(a.ts).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" })}</td><td><a href="#/r/${a.lie}">${esc(rname(get(a.lie)) || "")}</a></td><td class="small">${esc(a.email)}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">${Object.keys(RET_ST).map(v => `<button type="button" class="btn sm${a.retour === v ? " pri" : ""}" data-cmpretour="${a.id}|${v}" aria-pressed="${a.retour === v}">${v}</button>`).join("")}</div></td></tr>`).join("")}</tbody></table></div>
+    <div class="cards">${acts.slice(0, 500).map(a => `<div class="lcard" style="flex-wrap:wrap"><div class="t"><b>${esc(rname(get(a.lie)) || a.email)}</b><span>${esc(a.email)}${a.retour ? " · " + esc(a.retour) : ""}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;width:100%">${Object.keys(RET_ST).map(v => `<button type="button" class="btn sm${a.retour === v ? " pri" : ""}" data-cmpretour="${a.id}|${v}">${v}</button>`).join("")}</div></div>`).join("")}</div>` : "";
+  return `<div class="lhead"><div class="t"><span class="lbl"><a href="#/campagnes">Campagnes d'e-mails</a></span><h1>${esc(c.nom || "Sans nom")} ${cmpPill(c.statut, CMP_ST)}</h1></div>
+    <button type="button" class="btn" data-cmpdup="${c.id}">${svg("plus", 2.2)}<span>Vague suivante</span></button>${!actif && c.statut !== "En cours" ? `<button type="button" class="btn danger" data-cmpdel="${c.id}">Supprimer</button>` : ""}</div>
+  <div class="card"><div class="ch"><h2>1. Modèle</h2></div><div class="cb">${s1}${warn.length ? `<div class="alert warn" style="margin:12px 0 0"><div><b>À revoir</b><ul style="margin:4px 0 0;padding-left:18px">${warn.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div></div>` : ""}</div></div>
+  <div class="card"><div class="ch"><h2>2. Destinataires</h2></div><div class="cb">${s2}</div></div>
+  <div class="card"><div class="ch"><h2>3. Aperçu</h2></div><div class="cb">${s3}</div></div>
+  <div class="card"><div class="ch"><h2>4. Envoi</h2></div><div class="cb">${s4}</div></div>
+  ${s5 ? `<div class="card"><div class="ch"><h2>5. Réponses</h2></div><div class="cb">${s5}</div></div>` : ""}`;
+}
+/* Réglages › E-mails */
+const EM_F = [["clientId", "Identifiant client Google (OAuth)", "Se termine par .apps.googleusercontent.com (voir la marche à suivre ci-dessous)."], ["expediteur", "Adresse d'envoi", "Le compte Google Workspace avec lequel vous vous connectez."], ["nomExp", "Nom affiché", ""],
+  ["desinscription", "Adresse pour se désinscrire", "Reprise dans l'en-tête de désinscription des e-mails."], ["rdv", "Lien de prise de rendez-vous", "Case {{lien_rdv}}."], ["plaqP", "Lien de la plaquette porteurs", "Case {{lien_plaquette}} des campagnes porteurs."], ["plaqE", "Lien de la plaquette entreprises", "Case {{lien_plaquette}} des campagnes entreprises."]];
+function emailCard() {
+  const e = EMC(), base = location.href.split("#")[0].replace(/[^/]*$/, "");
+  return `<div class="card" id="emcard"><div class="ch"><h2>Envoi des campagnes</h2></div><div class="cb">
+    <div class="ff">${EM_F.map(([k, l, h]) => `<div class="fld"><label for="em-${k}">${l}</label><input id="em-${k}" data-em="${k}" value="${esc(e[k] || "")}" autocomplete="off"${k === "clientId" ? ' spellcheck="false"' : ""}>${h ? `<div class="help">${h}</div>` : ""}</div>`).join("")}
+      <div class="fld wide"><label for="em-signature">Signature</label><textarea id="em-signature" data-em="signature" rows="4">${esc(e.signature)}</textarea><div class="help">Ajoutée à la fin de chaque e-mail (ou à la place de {{signature}}).</div></div>
+      <div class="fld"><label for="em-parJour">E-mails au plus par 24 heures</label><input id="em-parJour" data-em="parJour" inputmode="numeric" value="${esc(e.parJour)}"><div class="help">${CMP.jourMax} au maximum. Démarrage conseillé : 20 la 1re semaine, 40 la 2e, puis 80 à 150.</div></div>
+      <div class="fld"><label>Heures d'envoi (lundi à vendredi)</label><div style="display:flex;gap:8px;align-items:center"><input aria-label="Début" data-em="h1" inputmode="numeric" value="${esc(e.h1)}" style="width:70px"> h à <input aria-label="Fin" data-em="h2" inputmode="numeric" value="${esc(e.h2)}" style="width:70px"> h</div></div></div>
+    <details style="margin-top:14px"${e.clientId ? "" : " open"}><summary><b>Configurer l'accès Google (une seule fois, environ 10 minutes, gratuit)</b></summary>
+      <ol class="small" style="line-height:21px;padding-left:20px">
+        <li>Connecté avec <b>${esc(e.expediteur)}</b>, ouvrez console.cloud.google.com et créez un projet « Partenarium CRM ».</li>
+        <li>Menu « API et services › Bibliothèque » : activez <b>Gmail API</b>.</li>
+        <li>« Écran de consentement OAuth » (Google Auth Platform) : type d'utilisateur <b>Interne</b>, nom de l'application « Partenarium CRM », adresse d'assistance ${esc(e.expediteur)}. Interne : aucune validation par Google n'est nécessaire.</li>
+        <li>« Identifiants › Créer des identifiants › ID client OAuth » : type <b>Application Web</b>.<br>Origine JavaScript autorisée : <code>${esc(location.origin)}</code><br>URI de redirection autorisé : <code>${esc(base + "oauth.html")}</code></li>
+        <li>Copiez l'« ID client » et collez-le dans le premier champ ci-dessus. C'est tout : le CRM demandera seulement le droit d'<b>envoyer</b> des e-mails, jamais de les lire.</li></ol></details>
+    <p class="tiny" style="margin:10px 0 0">Synchronisé avec le téléphone. La connexion à Google n'est jamais enregistrée : elle dure une heure et se refait d'un clic.</p></div></div>`;
+}
 /* Réglages › Agence et Club : informations reprises dans tous les modèles de contrat */
 function agenceCard() {
   const a = { ...AGENCE0, ...(AGC().agence) }, cl = { ...CLUB0, ...(AGC().club) }, af = AGENCE_F;
@@ -4284,15 +4737,15 @@ function parseCsv(text) {
 }
 /* Import CSV : une catégorie à la fois (porteurs, entreprises, puis contacts). Les colonnes sont reconnues par leur libellé
    (celui du formulaire, accents et majuscules indifférents) ou par leur clé ; les colonnes inconnues sont ignorées et listées. */
-const ALIASES = { entreprise:{ "entreprise":"nom", "raison sociale":"nom", "nom":"nom", "societe":"nom", "notes":"notes", "chiffre d'affaires":"caHT", "ca":"caHT", "naf":"codeNaf", "code ape":"codeNaf", "ape":"codeNaf", "code insee":"codeCommune", "commune":"ville", "e-mail":"emailPublic", "email":"emailPublic", "telephone":"telPublic", "source":"sourceDonnees", "origine":"source" },
-  porteur:{ "porteur":"nom", "nom du porteur":"nom", "nom":"nom", "rna":"rna", "numero rna":"rna", "n° rna":"rna", "code insee":"codeCommune", "commune":"ville", "e-mail":"emailPublic", "email":"emailPublic", "telephone":"telPublic", "source":"sourceDonnees", "origine":"source" },
-  contact:{ "interlocuteur":"nom", "nom":"nom", "telephone":"tel", "e-mail":"email", "mail":"email", "structure":"compte", "porteur ou entreprise":"compte", "source":"sourceDonnees" } };
+const ALIASES = { entreprise:{ "entreprise":"nom", "raison sociale":"nom", "nom":"nom", "societe":"nom", "notes":"notes", "chiffre d'affaires":"caHT", "ca":"caHT", "naf":"codeNaf", "code ape":"codeNaf", "ape":"codeNaf", "code insee":"codeCommune", "commune":"ville", "e-mail":"emailPublic", "email":"emailPublic", "telephone":"telPublic", "source":"sourceDonnees", "origine":"source", "accroche":"accroche" },
+  porteur:{ "porteur":"nom", "nom du porteur":"nom", "nom":"nom", "rna":"rna", "numero rna":"rna", "n° rna":"rna", "code insee":"codeCommune", "commune":"ville", "e-mail":"emailPublic", "email":"emailPublic", "telephone":"telPublic", "source":"sourceDonnees", "origine":"source", "accroche":"accroche" },
+  contact:{ "interlocuteur":"nom", "nom":"nom", "telephone":"tel", "e-mail":"email", "mail":"email", "structure":"compte", "porteur ou entreprise":"compte", "source":"sourceDonnees", "civilite":"civilite", "civilité":"civilite" } };
 const idNorm = v => String(v || "").replace(/\s/g, "").toUpperCase();
 /* colonnes proposées dans le modèle CSV (dans cet ordre) */
 const CSV_COLS = {
-  porteur:["nom", "type", "discipline", "niveau", "statutJur", "rna", "siren", "federation", "ville", "codeCommune", "bassin", "site", "reseaux", "emailPublic", "telPublic", "membres", "mecenat", "source", "sourceDonnees", "dateVerif", "baseLegale", "notes"],
-  entreprise:["nom", "siren", "codeNaf", "secteur", "taille", "effectif", "ville", "codeCommune", "bassin", "adresse", "site", "emailPublic", "telPublic", "caHT", "source", "sourceDonnees", "dateVerif", "baseLegale", "declencheur", "notes"],
-  contact:["prenom", "nom", "compte", "fonction", "role", "email", "tel", "linkedin", "sourceDonnees", "dateVerif", "baseLegale", "notes"] };
+  porteur:["nom", "type", "discipline", "niveau", "statutJur", "rna", "siren", "federation", "ville", "codeCommune", "bassin", "site", "reseaux", "emailPublic", "telPublic", "membres", "mecenat", "source", "sourceDonnees", "dateVerif", "baseLegale", "accroche", "notes"],
+  entreprise:["nom", "siren", "codeNaf", "secteur", "taille", "effectif", "ville", "codeCommune", "bassin", "adresse", "site", "emailPublic", "telPublic", "caHT", "source", "sourceDonnees", "dateVerif", "baseLegale", "declencheur", "accroche", "notes"],
+  contact:["civilite", "prenom", "nom", "compte", "fonction", "role", "email", "tel", "linkedin", "sourceDonnees", "dateVerif", "baseLegale", "notes"] };
 function csvTemplate(o) { exportCsv(`modele-import-${OBJ[o].lp}`, [CSV_COLS[o].map(k => fdef(o, k).l)]); }
 function matchOpt(f, v) {          // valeur d'une liste : rapprochée sans accents ni majuscules, sinon gardée telle quelle
   const opts = f.o || [], n = norm(v), lab = k => norm(f.lab?.[k] ?? k);
