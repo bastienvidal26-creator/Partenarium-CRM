@@ -1581,14 +1581,26 @@ function xlFind(ix, r) {
 /* Clé d'une structure dans le classeur (pour repérer les fiches disparues) */
 const xlCle = r => /^\d{9}$/.test(xlId(r.siren)) ? "s:" + xlId(r.siren) : /^W\d{9}$/.test(xlId(r.rna)) ? "w:" + xlId(r.rna) : "n:" + xlN(r.nomOfficiel || r.nom) + "|" + String(r.codeCommune || "").trim();
 const xlCles = r => [/^\d{9}$/.test(xlId(r.siren)) ? "s:" + xlId(r.siren) : "", /^W\d{9}$/.test(xlId(r.rna)) ? "w:" + xlId(r.rna) : "", ...[r.nom, r.nomOfficiel].filter(Boolean).map(n => "n:" + xlN(n) + "|" + String(r.codeCommune || "").trim())].filter(Boolean);
-if (typeof module !== "undefined") module.exports = { xlN, xlId, xmlDec, xlsxSST, xlsxSheets, xlsxRows, xlHeadRow, xlSerialDate, xlHash, xlVide, xlMerge, xlIndex, xlIndexAdd, xlFind, xlCle, xlCles, CMP, CMP_TAGS, WEBMAILS, CMP_PIED, emailOk, isWebmail, cmpParse, cmpBonjour, cmpRender, cmpMessage, cmpLint, cmpContact, cmpVals, cmpDestinataires, utf8b64, cmpMime, cmpRaw, cmpPlan, CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+/* v2.6.1 : nettoyage quotidien de l'historique du dépôt privé (une fois par jour, sur l'appareil qui sauvegarde dans Google Drive, après la sauvegarde du jour) */
+const GHC_RETRY = 3600000;   // après un échec, nouvel essai au plus tôt une heure plus tard
+function ghcDue(s) {
+  // s : { day, rec:{day, ok, at}, bkDir, bkOk, bkLast, bkDay, syncOk, syncLast, inLast, dirty, token, online, now }
+  if (!s.token || !s.online || !s.bkDir || !s.bkOk || !s.syncOk || s.dirty || !s.bkLast || !s.syncLast) return false;
+  if (s.bkDay !== s.day) return false;                 // la sauvegarde Google Drive du jour doit être faite
+  if (s.bkLast < (s.inLast || 0)) return false;       // et contenir ce que la dernière synchronisation a apporté
+  const r = s.rec || {};
+  if (r.day === s.day && r.ok) return false;           // déjà fait aujourd'hui
+  if (r.day === s.day && !r.ok && s.now - (r.at || 0) < GHC_RETRY) return false;
+  return true;
+}
+if (typeof module !== "undefined") module.exports = { ghcDue, GHC_RETRY, xlN, xlId, xmlDec, xlsxSST, xlsxSheets, xlsxRows, xlHeadRow, xlSerialDate, xlHash, xlVide, xlMerge, xlIndex, xlIndexAdd, xlFind, xlCle, xlCles, CMP, CMP_TAGS, WEBMAILS, CMP_PIED, emailOk, isWebmail, cmpParse, cmpBonjour, cmpRender, cmpMessage, cmpLint, cmpContact, cmpVals, cmpDestinataires, utf8b64, cmpMime, cmpRaw, cmpPlan, CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.6.0", // à garder identique à VERSION dans sw.js (partcrm-2.6.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.6.1", // à garder identique à VERSION dans sw.js (partcrm-2.6.1)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -2872,7 +2884,8 @@ function vSettings() {
     <div class="kv" id="chifstate" style="margin-top:12px"><span>Chiffrement de la copie</span><b>${SK.key ? "activé (phrase secrète, AES-GCM 256)" : "non activé"}</b></div>
     <p class="small" style="margin:6px 0">${SK.key ? "La copie du dépôt privé est illisible sans la phrase secrète. Sur un nouvel appareil, saisissez la même phrase." : "<b>Recommandé (audit de conformité, point B2)</b> : la copie envoyée sur GitHub (États-Unis) contient vos fiches de prospects. Chiffrée par une phrase secrète que vous seul connaissez, elle devient illisible pour GitHub."}</p>
     ${SYNC.needKey ? `<div class="alert warn" style="margin:8px 0"><div style="flex:1">${esc(SYNC.err)}</div></div>` : ""}
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${!SK.key || SYNC.needKey ? `<button class="btn ${SYNC.needKey ? "pri" : ""}" data-chif="saisir">${SYNC.needKey || !GH.token ? "Saisir la phrase secrète" : "Activer le chiffrement"}</button>` : ""}${SK.key ? `<button class="btn" data-chif="nouvelle">Nouvelle phrase secrète</button>` : ""}</div></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${!SK.key || SYNC.needKey ? `<button class="btn ${SYNC.needKey ? "pri" : ""}" data-chif="saisir">${SYNC.needKey || !GH.token ? "Saisir la phrase secrète" : "Activer le chiffrement"}</button>` : ""}${SK.key ? `<button class="btn" data-chif="nouvelle">Nouvelle phrase secrète</button>` : ""}</div>
+    ${ghcLine()}</div></div>
   </section>
   <section class="setsec" id="set-guides"><h2 class="sth">Guides d'entretien</h2>
   ${guidesCard()}
@@ -3969,6 +3982,10 @@ document.addEventListener("click", e => {
   }
   if (el.id === "savetok") { GH.token = $("#tok").value.trim(); lsSet(CONFIG.key + ":gh", GH.token); SYNC.err = ""; toast("Jeton enregistré."); syncNow(true); return; }
   if (el.id === "syncnow") { syncNow(true); return; }
+  if (el.id === "ghcnow") {
+    if (BK.err || !BK.last || ymd(new Date(BK.last)) !== today() || BK.last < (SYNC.lastIn || 0)) { toast("Faites d'abord la sauvegarde Google Drive du jour (« Sauvegarder maintenant »), puis réessayez."); return; }
+    if (SYNC.dirty) { toast("Synchronisez d'abord (bouton « Synchroniser »), puis réessayez."); return; }
+    ghCompact(true); return; }
   if (el.id === "demo-load") { loadDemo(); return; }
   if (el.id === "demo-del") { Object.values(S.items).filter(r => r.demo).forEach(r => putItem(r.id, null)); toast("Exemples supprimés."); render(); return; }
   if (el.id === "wipe") {
@@ -4826,7 +4843,7 @@ async function bkWrite(manual) {
     step = `partenarium-crm-${d}.json`; await bkFile(step, txt);                       // copie du jour (la dernière version de la journée)
     step = month; let has = true; try { await BK.dir.getFileHandle(month); } catch (e) { if (e && e.name === "NotFoundError") has = false; else throw e; }
     if (!has) await bkFile(month, txt);                                                // copie du mois : écrite une seule fois
-    BK.err = ""; markBackup();
+    BK.err = ""; markBackup(); setTimeout(() => ghcSoon(), 2500);
   } catch (e) {
     if (e && e.name === "NotAllowedError") { BK.perm = "prompt"; BK.err = ""; }
     else { BK.err = `${bkErrText(e)}, à l'écriture de « ${step} »`; console.warn("Sauvegarde Drive :", step, e); bkRetryT = setTimeout(() => bkWrite(false), 5 * 60000); }  // nouvel essai toutes les 5 minutes
@@ -5204,6 +5221,52 @@ async function gh(path, opts = {}, raw) {
 function b64(str) { const b = new TextEncoder().encode(str); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 async function getRemote(path) { let meta; try { meta = await gh(`/contents/${path}`); } catch (e) { if (e.status === 404) return { data:null, sha:null }; throw e; } let data = null; try { data = JSON.parse(await gh(`/contents/${path}`, {}, true)); } catch {} return { data, sha:meta.sha }; }
 function putRemote(path, obj, sha) { const body = { message:`${CONFIG.name} : synchronisation`, content:b64(JSON.stringify(obj)) }; if (sha) body.sha = sha; return gh(`/contents/${path}`, { method:"PUT", body:JSON.stringify(body) }); }
+/* Nettoyage quotidien (2.6.1) : le dépôt ne garde que la dernière copie. Le nouvel enregistrement reprend l'arborescence actuelle telle quelle
+   (crm.json, contrats.json, README : mêmes fichiers, mêmes empreintes), sans parent ; la branche est déplacée seulement si personne n'a écrit entre-temps. */
+const GHC = { busy:false };
+const ghcRec = () => lsGet(CONFIG.key + ":ghcompact") || {};
+const ghcIsDue = () => ghcDue({ day:today(), rec:ghcRec(), bkDir:!!BK.dir && BK.perm === "granted", bkOk:!BK.err, bkLast:BK.last, bkDay:BK.last ? ymd(new Date(BK.last)) : "",
+    syncOk:!SYNC.err && !SYNC.needKey, syncLast:SYNC.last, inLast:SYNC.lastIn || 0, dirty:!!SYNC.dirty, token:!!GH.token, online:navigator.onLine, now:Date.now() });
+function ghcSoon(ms = 2000) { const due = ghcIsDue(); if (due && !GHC.busy) setTimeout(() => ghCompact(false), ms); return due; }
+async function ghCompact(manual) {
+  if (GHC.busy) return;
+  if (SYNC.busy) { setTimeout(() => ghCompact(manual), 3000); return; }
+  if (!manual && !ghcIsDue()) return;                 // déjà fait, ou conditions plus réunies depuis la demande
+  GHC.busy = true; SYNC.busy = true;
+  const rec = { day:today(), ok:false, at:Date.now(), err:"" };
+  try {
+    const repo = await gh(""), br = repo && repo.default_branch;
+    if (!br) throw Object.assign(new Error("ghc"), { status:0 });
+    const ref = await gh(`/git/ref/heads/${encodeURIComponent(br)}`), c0 = ref && ref.object && ref.object.sha;
+    if (!c0) throw Object.assign(new Error("ghc"), { status:0 });
+    const cm = await gh(`/git/commits/${c0}`);
+    if (!cm || !cm.tree || !cm.tree.sha || !Array.isArray(cm.parents)) throw Object.assign(new Error("ghc"), { status:0 });
+    if (cm.parents.length) {
+      const nc = await gh("/git/commits", { method:"POST", body:JSON.stringify({ message:`${CONFIG.name} : historique ramené à la dernière copie (nettoyage quotidien du ${dfr(today())})`, tree:cm.tree.sha, parents:[] }) });
+      if (!nc || !nc.sha) throw Object.assign(new Error("ghc"), { status:0 });
+      const again = await gh(`/git/ref/heads/${encodeURIComponent(br)}`);
+      if (!again || !again.object || again.object.sha !== c0) throw Object.assign(new Error("ghc"), { status:409 });   // un autre appareil vient d'écrire : on réessaiera
+      await gh(`/git/refs/heads/${encodeURIComponent(br)}`, { method:"PATCH", body:JSON.stringify({ sha:nc.sha, force:true }) });
+      rec.removed = true;
+    }
+    rec.ok = true;
+    if (manual) toast(rec.removed ? "Historique du dépôt privé ramené à la dernière copie." : "Rien à nettoyer : le dépôt ne garde déjà que la dernière copie.");
+  } catch (e) {
+    rec.err = e.status === 409 || e.status === 422 ? "un autre appareil écrivait dans le dépôt, nouvel essai dans une heure" : e.status === 401 || e.status === 403 ? "le jeton n'a pas le droit d'écrire dans le dépôt (permission Contents en lecture et écriture)" : e.status === 404 ? "dépôt privé ou branche introuvable" : "dépôt injoignable ou réponse inattendue, nouvel essai dans une heure";
+    console.warn("Nettoyage du dépôt :", e && e.status, e);
+    if (manual) toast("Nettoyage impossible : " + rec.err + ".");
+  }
+  lsSet(CONFIG.key + ":ghcompact", rec);
+  GHC.busy = false; SYNC.busy = false;
+  if (route().p[0] === "reglages" && !/INPUT/.test(document.activeElement?.tagName || "")) render();
+}
+function ghcLine() {
+  const r = ghcRec();
+  const etat = r.day && r.ok ? `fait le ${dfr(r.day)} à ${new Date(r.at).toLocaleTimeString("fr-FR", { hour:"2-digit", minute:"2-digit" })}` : r.day && r.err ? `en attente (${esc(r.err)})` : !BK.dir ? "fait par le PC (cet appareil ne sauvegarde pas dans Google Drive)" : "pas encore fait";
+  return `<div class="kv" id="ghcstate" style="margin-top:12px"><span>Historique du dépôt</span><b style="text-align:right">${etat}</b></div>
+    <p class="small" style="margin:6px 0">Le dépôt ne garde que la dernière copie : une fois par jour, sur le PC, juste après la sauvegarde Google Drive du jour, l'historique est remplacé par la copie du moment. Les retours en arrière se font par les sauvegardes Google Drive (copies du jour gardées 90 jours, du mois gardées 12 mois).</p>
+    ${BK.dir && GH.token ? `<button class="btn" id="ghcnow">Nettoyer l'historique maintenant</button>` : ""}`;
+}
 function merge(local, remote, ldel, rdel, flags) {
   const out = {}, del = {};
   for (const id of new Set([...Object.keys(local), ...Object.keys(remote), ...Object.keys(ldel), ...Object.keys(rdel)])) {
@@ -5231,11 +5294,12 @@ async function syncNow(manual, retry) {
     SYNC.needKey = "";
     const m = merge(S.items, R.items || {}, S.del, R.del || {}, fl);
     if (migrateAll(m.out)) { fl.remote = true; fl.local = true; }
-    if (fl.local) { S.items = m.out; S.del = m.del; cacheReset(); save("items"); save("del"); cycleLoad(); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
+    if (fl.local) { SYNC.lastIn = Date.now(); S.items = m.out; S.del = m.del; cacheReset(); save("items"); save("del"); cycleLoad(); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
     if (fl.remote || SYNC.dirty) { const doc = { v:1, updated:Date.now(), items:m.out, del:m.del }; await putRemote("crm.json", SK.key ? await chiffrer(doc, SK.key, SK.salt, SK.iter, crypto) : doc, rem.sha); if (SK.rekey) { SK.rekey = false; SK.prev = null; await skSave(); } }
     SYNC.dirty = false; SYNC.last = Date.now(); lsSet(CONFIG.key + ":lastsync", SYNC.last);
     try { await ctSync(); } catch {}                                            // modèles de contrats (fichier séparé, seulement quand la version change)
     if (manual) toast("Synchronisé.");
+    setTimeout(() => ghcSoon(), 2500);
   } catch (e) {
     SYNC.busy = false;
     if ((e.status === 409 || e.status === 422) && !retry) return syncNow(manual, true);
