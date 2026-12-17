@@ -185,6 +185,8 @@ td.n,th.n{text-align:right}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:.5px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:0}
 .kv b{font-variant-numeric:tabular-nums}
+.xltab{width:100%;border-collapse:collapse;font-size:13.5px}.xltab th,.xltab td{padding:8px 6px;border-bottom:.5px solid var(--line);text-align:left;vertical-align:top}.xltab th{font-size:12px;color:var(--tx3);font-weight:500}.xltab .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.xltab input{width:18px;height:18px}
+@media (max-width:600px){.xltab thead{display:none}.xltab tr{display:block;padding:9px 0;border-bottom:.5px solid var(--line)}.xltab td{display:inline-block;border:0;padding:0 10px 2px 0;font-size:13px;white-space:nowrap}.xltab td:first-child{display:block;padding-bottom:4px}.xltab td[data-l]::after{content:" " attr(data-l);color:var(--tx3)}}
 .cmpmsg{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:14px;line-height:21px;background:var(--panel-2,var(--panel2));border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0 0}
 .factl{padding:10px 0;border-bottom:.5px solid var(--line)}.factl .kv{border:0;padding:0 0 2px}.factl .kv>b,#factcard .kv>b{white-space:nowrap;flex:none}
 .factdesc{margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--panel-2);font-size:13px;line-height:1.4;user-select:all;overflow-wrap:anywhere}
@@ -1128,6 +1130,8 @@ function cmpDestinataires(m, x) {
     const last = [c && c.dernierContact, s.dernierContact, c && c.dateVerif, s.dateVerif].filter(Boolean).sort().pop() || (s.created ? new Date(s.created).toISOString().slice(0, 10) : "");
     if (x.retires && x.retires.has(s.id)) ex("Retiré de cette campagne");
     else if (s.opposition || cs.some(k => k.opposition && emailNorm(k.email) === r.email)) ex("Opposition à la prospection");
+    else if (x.oppSirene && /^\d{9}$/.test(String(s.siren || "").replace(/\s/g, "")) && x.oppSirene.has(String(s.siren).replace(/\s/g, ""))) ex("Opposition à la prospection (liste Sirene du fichier Marketing)");
+    else if (s.disparue) ex("Disparue du fichier Marketing : à vérifier");
     else if (!adr) ex("Aucune adresse");
     else if (!emailOk(adr)) ex("Adresse invalide");
     else if (x.invalides && x.invalides.has(r.email)) ex("Adresse signalée invalide après un envoi");
@@ -1355,14 +1359,18 @@ async function cleDepuisPhrase(phrase, salt, iter, C) {
   const base = await C.subtle.importKey("raw", new TextEncoder().encode(String(phrase).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
   return C.subtle.deriveKey({ name:"PBKDF2", hash:"SHA-256", salt, iterations:iter || CHIF.iter }, base, { name:"AES-GCM", length:256 }, false, ["encrypt", "decrypt"]);
 }
-async function chiffrer(obj, key, salt, iter, C) {
-  const iv = C.getRandomValues(new Uint8Array(12)), data = new Uint8Array(await C.subtle.encrypt({ name:"AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
-  return { format:CHIF.format, v:CHIF.v, kdf:"PBKDF2-SHA256", iter:iter || CHIF.iter, alg:"AES-GCM-256", salt:chU8B64(salt), iv:chU8B64(iv), data:chU8B64(data) };
+/* v2.6.0 : le texte est compressé (gzip, fonction intégrée au navigateur) avant d'être chiffré : copie environ 11 fois plus légère */
+const chZip = async (u8, sens) => { const s = new Blob([u8]).stream().pipeThrough(sens === "z" ? new CompressionStream("gzip") : new DecompressionStream("gzip")); return new Uint8Array(await new Response(s).arrayBuffer()); };
+const chZipOk = () => typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+async function chiffrer(obj, key, salt, iter, C, noZip) {
+  const iv = C.getRandomValues(new Uint8Array(12)), zip = !noZip && chZipOk(), plain = new TextEncoder().encode(JSON.stringify(obj));
+  const data = new Uint8Array(await C.subtle.encrypt({ name:"AES-GCM", iv }, key, zip ? await chZip(plain, "z") : plain));
+  return { format:CHIF.format, v:zip ? 2 : CHIF.v, kdf:"PBKDF2-SHA256", iter:iter || CHIF.iter, alg:"AES-GCM-256", ...(zip ? { zip:"gzip" } : {}), salt:chU8B64(salt), iv:chU8B64(iv), data:chU8B64(data) };
 }
 /* Lève une erreur si la clé ne correspond pas (contrôle d'intégrité AES-GCM) */
 async function dechiffrer(env, key, C) {
-  const out = await C.subtle.decrypt({ name:"AES-GCM", iv:chB64U8(env.iv) }, key, chB64U8(env.data));
-  return JSON.parse(new TextDecoder().decode(out));
+  const out = new Uint8Array(await C.subtle.decrypt({ name:"AES-GCM", iv:chB64U8(env.iv) }, key, chB64U8(env.data)));
+  return JSON.parse(new TextDecoder().decode(env.zip === "gzip" ? await chZip(out, "u") : out));
 }
 /* Numéro de semaine ISO 8601 */
 function isoWeek(s) { const d = parseYmd(s); if (!d) return 0; const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const wd = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - wd); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
@@ -1475,14 +1483,112 @@ function fillTplCond(tpl, vals, empty) {
   return fillTpl(t, vals, empty);
 }
 
-if (typeof module !== "undefined") module.exports = { CMP, CMP_TAGS, WEBMAILS, CMP_PIED, emailOk, isWebmail, cmpParse, cmpBonjour, cmpRender, cmpMessage, cmpLint, cmpContact, cmpVals, cmpDestinataires, utf8b64, cmpMime, cmpRaw, cmpPlan, CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
+/* ═════════ IMPORT DU CLASSEUR EXCEL DU MARKETING (v2.6.0, claude/Partenarium_demande_Outils_import_Excel.md) ═════════
+   Le .xlsx est une archive zip de fichiers XML : PizZip (déjà livré avec le CRM pour les contrats) l'ouvre, ces fonctions lisent le XML.
+   Fonctions pures, testées dans Node. */
+const xlN = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const xlId = v => String(v ?? "").replace(/\s/g, "").toUpperCase();
+const xmlDec = s => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1)) : { amp:"&", lt:"<", gt:">", quot:'"', apos:"'" }[e.toLowerCase()]);
+const xlText = frag => { let s = ""; const re = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g; let m; while ((m = re.exec(frag))) s += m[1] ? xmlDec(m[1]) : ""; return s; };
+/* Textes partagés (xl/sharedStrings.xml) : un <si> par texte, éventuellement en plusieurs morceaux <r><t> */
+function xlsxSST(xml) { const out = []; if (!xml) return out; const re = /<si>([\s\S]*?)<\/si>|<si\/>/g; let m; while ((m = re.exec(xml))) out.push(m[1] ? xlText(m[1].replace(/<rPh[\s\S]*?<\/rPh>/g, "")) : ""); return out; }
+/* Onglets : nom → chemin du fichier XML (xl/workbook.xml + xl/_rels/workbook.xml.rels) */
+function xlsxSheets(wbXml, relsXml) {
+  const rel = {}; let m; const rr = /<Relationship\b([^>]*)\/?>/g;
+  while ((m = rr.exec(relsXml || ""))) { const id = (m[1].match(/\bId="([^"]+)"/) || [])[1], tg = (m[1].match(/\bTarget="([^"]+)"/) || [])[1]; if (id && tg) rel[id] = tg.replace(/^\/?(xl\/)?/, "xl/"); }
+  const out = [], rs = /<sheet\b([^>]*)\/?>/g;
+  while ((m = rs.exec(wbXml || ""))) { const name = xmlDec((m[1].match(/\bname="([^"]*)"/) || [])[1] || ""), id = (m[1].match(/\br:id="([^"]+)"/) || m[1].match(/\bid="([^"]+)"/) || [])[1]; if (rel[id]) out.push({ name, path:rel[id] }); }
+  return out;
+}
+const xlCol = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, "")) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+/* Lignes d'un onglet : tableau de lignes, chaque ligne un tableau de valeurs (texte ou nombre), cellules vides comblées */
+function xlsxRows(xml, sst) {
+  const rows = [], rr = /<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g; let m;
+  while ((m = rr.exec(xml || ""))) {
+    const r = [], cr = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g; let c, i = 0;
+    while ((c = cr.exec(m[1] || ""))) {
+      const at = c[1], ref = (at.match(/\br="([A-Z]+\d+)"/) || [])[1], t = (at.match(/\bt="([^"]+)"/) || [])[1] || "n", body = c[2] || "";
+      if (ref) i = xlCol(ref);
+      const v = (body.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+      let val = "";
+      if (t === "s") val = v !== undefined ? (sst[+v] ?? "") : "";
+      else if (t === "inlineStr") val = xlText(body);
+      else if (t === "str" || t === "e") val = v !== undefined ? xmlDec(v) : "";
+      else if (t === "b") val = v === "1" ? "oui" : v === "0" ? "non" : "";
+      else if (v !== undefined && v !== "") val = +v;
+      while (r.length < i) r.push("");
+      r[i++] = val;
+    }
+    rows.push(r);
+  }
+  return rows;
+}
+/* Ligne d'en-tête : la première ligne qui contient l'un des libellés attendus (l'onglet « Opposition » commence par une phrase) */
+function xlHeadRow(rows, labels) { const want = labels.map(xlN); for (let i = 0; i < Math.min(rows.length, 10); i++) if (rows[i].some(c => want.includes(xlN(c)))) return i; return -1; }
+/* Date Excel (nombre de jours depuis le 30/12/1899) */
+const xlSerialDate = n => { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`; };
+/* Empreinte courte d'une valeur : garde la trace de la dernière valeur importée sans la recopier */
+function xlHash(v) { const s = Array.isArray(v) ? v.join("|") : String(v ?? ""); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+const xlVide = v => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+/* Mise à jour d'une fiche existante par une ligne du classeur.
+   - champ vide de la fiche : rempli ;
+   - champ égal à la dernière valeur importée (empreinte inchangée) : remplacé par la nouvelle valeur ;
+   - champ modifié par Bastien depuis (ou saisi avant tout import) : gardé ;
+   - l'opposition n'est jamais retirée. Renvoie la fiche (copie), et les listes de champs remplis, remplacés, gardés. */
+function xlMerge(prev, inc, jamais) {
+  const rec = { ...prev }, mk = { ...(prev.mk || {}) }, rempli = [], remplace = [], garde = [], no = new Set(["id", "o", "created", "updated", "mk", "opposition", "oppositionDate", ...(jamais || [])]);
+  for (const k of Object.keys(inc)) {
+    if (no.has(k) || k.startsWith("_") || xlVide(inc[k])) continue;
+    const cur = prev[k], nv = inc[k], same = xlHash(cur) === xlHash(nv);
+    if (xlVide(cur)) { rec[k] = nv; rempli.push(k); }
+    else if (same) { /* rien */ }
+    else if (mk[k] !== undefined && mk[k] === xlHash(cur)) { rec[k] = nv; remplace.push(k); }
+    else garde.push(k);
+    mk[k] = xlHash(nv);
+  }
+  rec.mk = mk;
+  return { rec, rempli, remplace, garde, change:rempli.length + remplace.length > 0 };
+}
+/* Index des fiches existantes pour retrouver une structure : SIREN, n° RNA, nom (affiché ou officiel) et code commune */
+function xlIndex(items) {
+  const ix = { siren:new Map(), rna:new Map(), nc:new Map(), nom:new Map() };
+  for (const r of items) xlIndexAdd(ix, r);
+  return ix;
+}
+function xlIndexAdd(ix, r) {
+  const s = xlId(r.siren), w = xlId(r.rna), cc = String(r.codeCommune || "").trim();
+  if (/^\d{9}$/.test(s) && !ix.siren.has(s)) ix.siren.set(s, r);
+  if (/^W\d{9}$/.test(w) && !ix.rna.has(w)) ix.rna.set(w, r);
+  for (const n of new Set([xlN(r.nom), xlN(r.nomOfficiel)].filter(Boolean))) {
+    if (cc && !ix.nc.has(n + "|" + cc)) ix.nc.set(n + "|" + cc, r);
+    if (!ix.nom.has(n)) ix.nom.set(n, []);
+    ix.nom.get(n).push(r);
+  }
+}
+/* Même structure : même SIREN, sinon même n° RNA, sinon même nom et même code commune ; une fiche saisie à la main sans code commune
+   est reconnue par son nom seul (si un seul homonyme). Deux identifiants différents ne sont jamais rapprochés. */
+function xlFind(ix, r) {
+  const s = xlId(r.siren), w = xlId(r.rna), cc = String(r.codeCommune || "").trim(), ok = x => (!s || !/^\d{9}$/.test(xlId(x.siren)) || xlId(x.siren) === s) && (!w || !/^W\d{9}$/.test(xlId(x.rna)) || xlId(x.rna) === w);
+  if (s && ix.siren.has(s)) return ix.siren.get(s);
+  if (w && ix.rna.has(w)) { const x = ix.rna.get(w); if (ok(x)) return x; }
+  for (const n of new Set([xlN(r.nom), xlN(r.nomOfficiel)].filter(Boolean))) {
+    if (cc && ix.nc.has(n + "|" + cc)) { const x = ix.nc.get(n + "|" + cc); if (ok(x)) return x; }
+    const h = (ix.nom.get(n) || []).filter(x => !String(x.codeCommune || "").trim() && ok(x));
+    if (h.length === 1) return h[0];
+  }
+  return null;
+}
+/* Clé d'une structure dans le classeur (pour repérer les fiches disparues) */
+const xlCle = r => /^\d{9}$/.test(xlId(r.siren)) ? "s:" + xlId(r.siren) : /^W\d{9}$/.test(xlId(r.rna)) ? "w:" + xlId(r.rna) : "n:" + xlN(r.nomOfficiel || r.nom) + "|" + String(r.codeCommune || "").trim();
+const xlCles = r => [/^\d{9}$/.test(xlId(r.siren)) ? "s:" + xlId(r.siren) : "", /^W\d{9}$/.test(xlId(r.rna)) ? "w:" + xlId(r.rna) : "", ...[r.nom, r.nomOfficiel].filter(Boolean).map(n => "n:" + xlN(n) + "|" + String(r.codeCommune || "").trim())].filter(Boolean);
+if (typeof module !== "undefined") module.exports = { xlN, xlId, xmlDec, xlsxSST, xlsxSheets, xlsxRows, xlHeadRow, xlSerialDate, xlHash, xlVide, xlMerge, xlIndex, xlIndexAdd, xlFind, xlCle, xlCles, CMP, CMP_TAGS, WEBMAILS, CMP_PIED, emailOk, isWebmail, cmpParse, cmpBonjour, cmpRender, cmpMessage, cmpLint, cmpContact, cmpVals, cmpDestinataires, utf8b64, cmpMime, cmpRaw, cmpPlan, CAT0, CAT_REFS, CAT_CHOIX, PILOTE, TRANCHES, catMerge, catGet, catFromOffre, catChoix, mecRef, grilleTxt, splitPct, factLines, aFacturer, catControls, statutSigne, CHIF, estChiffre, phraseOk, cleDepuisPhrase, chiffrer, dechiffrer, chU8B64, chB64U8, CP_PREUVES, PV_MAX, PV_Q, PV_KO, PV_RE, cpStatut, pvSlug, pvNum, pvName, pvNextName, pvYear, pvDims, pvKind, exifInfo, preuvesAPurger, INACT0, INACT_JAMAIS, inactivite, cycleLignes, ctMemes, isoWeek, TAX, GRID, mecenat, isTax, parrainage, commission, oppCalc, contratCalc, addMonths, addDays, daysBetween, ymd, parseYmd, eligMecenat, qualifPorteur, grilleTotal, grilleNiveau, grilleSuggest, packSuggere, sponsoTotal, sponsoCalc, palierOf, coutNetEntretien, fillTpl, fillTplCond, noDash, hasDash, cleanDeep, CTYPES, CTYPE, OLD_CTYPE, CMODELES, LETTRES, AGENCE0, CLUB0, NOTE_RE, frMoney, frDate, frSiren, forfaitMec, tauxReelMin, comCtr, cpTotal, cpRatio, echParts, moisLettres, moisPrecedent, penalites, immatPorteur, sirenMention, ageAu, ctrData, ctrControls, keepLetter, ctrRender, ctrTags, ctrFileName, LOOPS };
 </script>
 
 <script>
 (() => {
 "use strict";
 /* ═════════ CONFIGURATION ═════════ */
-const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.5.0", // à garder identique à VERSION dans sw.js (partcrm-2.5.0)
+const CONFIG = { name:"Partenarium CRM", key:"partcrm", version:"2.6.0", // à garder identique à VERSION dans sw.js (partcrm-2.6.0)
   gh:{ owner:"bastienvidal26-creator", privateRepo:"partenarium-crm-perso" } };
 
 /* ═════════ outils ═════════ */
@@ -1611,6 +1717,7 @@ const OBJ = {
 const F = {
   porteur:[
     { k:"nom", l:"Nom", t:"text", s:"Identité", req:1, list:1 },
+    { k:"nomOfficiel", l:"Nom officiel", t:"text", s:"Identité", help:"Nom inscrit au registre (RNA, Sirene), repris tel quel dans les contrats." },
     { k:"type", l:"Type", t:"select", s:"Identité", o:["Association / club", "Athlète", "Réalisateur / film", "Événement", "Conférencier / conférence", "Fédération / comité", "Autre"], list:1 },
     { k:"discipline", l:"Discipline ou thème", t:"text", s:"Identité", list:1 },
     { k:"niveau", l:"Niveau", t:"select", s:"Identité", o:["Loisir", "Départemental", "Régional", "National", "International"] },
@@ -1669,6 +1776,9 @@ const F = {
     { k:"exclues", l:"Entreprises déjà en discussion (annexe du mandat)", t:"lines", s:"Mandat Partenarium", wide:1, cols:[{ k:"raison_sociale", l:"Raison sociale", t:"text" }, { k:"siren", l:"SIREN", t:"text" }, { k:"interlocuteur", l:"Interlocuteur", t:"text" }, { k:"statut", l:"Statut", t:"text" }], addl:"Ajouter une entreprise", help:"Exclues de la commission. Vide : « Néant » dans le mandat." },
     { k:"source", l:"Origine du contact", t:"select", s:"Prospection et RGPD", o:ORIGINES, help:"Comment le porteur a connu Partenarium, ou comment il a été trouvé." },
     { k:"entrant", l:"A contacté Partenarium de lui-même", t:"bool", s:"Prospection et RGPD", help:"Réservation sur la page de rendez-vous, message, appel." },
+    { k:"priorite", l:"Priorité", t:"select", s:"Prospection et RGPD", o:["A", "B", "C"], help:"Donnée par le fichier du Marketing ; filtre les campagnes et l'import." },
+    { k:"statutActivite", l:"Statut d'activité", t:"select", s:"Prospection et RGPD", o:["Confirmée", "Probable", "À vérifier"], help:"Confirmée : employeur, ou déclaration en préfecture ou création depuis 2024. Probable : déclaration de 2021 à 2023, ou club de sa fédération recensé dans la commune." },
+    { k:"majMkt", l:"Mise à jour par le fichier Marketing", t:"date", s:"Prospection et RGPD" },
     { k:"accroche", l:"Accroche pour l'e-mail", t:"textarea", s:"Prospection et RGPD", wide:1, help:"Une phrase propre à ce porteur (résultat, projet, actualité), reprise par la case {{accroche}} des campagnes. Vide : la phrase est retirée de l'e-mail." },
     { k:"sourceDonnees", l:"Source des données", t:"text", s:"Prospection et RGPD", help:"Ex. RNA, Injep, site de la fédération, site du club." },
     { k:"dateVerif", l:"Date de vérification", t:"date", s:"Prospection et RGPD" },
@@ -1678,11 +1788,14 @@ const F = {
     { k:"notes", l:"Notes", t:"textarea", s:"Notes", wide:1 }],
   entreprise:[
     { k:"nom", l:"Raison sociale", t:"text", s:"Identité", req:1, list:1 },
+    { k:"nomOfficiel", l:"Nom officiel", t:"text", s:"Identité", help:"Dénomination inscrite au registre (Sirene), reprise telle quelle dans les contrats." },
     { k:"siren", l:"SIREN", t:"text", s:"Identité" },
+    { k:"siret", l:"SIRET de l'établissement", t:"text", s:"Identité", help:"Établissement du territoire retenu pour l'adresse (14 chiffres)." },
     { k:"codeNaf", l:"Code NAF", t:"text", s:"Identité", help:"Ex. 43.21A. Les codes de l'alcool, du tabac et des jeux d'argent déclenchent une alerte." },
     { k:"secteur", l:"Secteur", t:"select", s:"Identité", o:SECTEURS, list:1, help:"Proposé à partir du code NAF s'il est vide." },
     { k:"taille", l:"Taille", t:"select", s:"Identité", o:["TPE (moins de 10 salariés)", "PME (10 à 249)", "ETI (250 à 4 999)", "Grande entreprise"] },
-    { k:"effectif", l:"Effectif", t:"number", s:"Identité" },
+    { k:"effectif", l:"Effectif", t:"number", s:"Identité", help:"Fichier du Marketing : au moins ce nombre de salariés dans le territoire (minimum calculé)." },
+    { k:"trancheInsee", l:"Tranche d'effectif Insee", t:"text", s:"Identité", help:"Donnée officielle, avec son année." },
     { k:"ville", l:"Ville", t:"text", s:"Identité", list:1 },
     { k:"codeCommune", l:"Code commune", t:"text", s:"Identité", help:"Code officiel géographique (Insee) de l'établissement." },
     { k:"bassin", l:"Bassin", t:"select", s:"Identité", o:BASSINS, list:1 },
@@ -1706,6 +1819,8 @@ const F = {
     { k:"dateVerif", l:"Date de vérification", t:"date", s:"Prospection" },
     { k:"baseLegale", l:"Base légale de la prospection", t:"select", s:"Prospection", o:BASES },
     { k:"declencheur", l:"Déclencheur repéré", t:"text", s:"Prospection", help:"Ex. ouverture d'un site, recrutement, anniversaire" },
+    { k:"priorite", l:"Priorité", t:"select", s:"Prospection", o:["A", "B", "C"], help:"A : au moins 10 salariés dans le territoire ; B : 3 à 9 ; C : 1 ou 2 (fichier du Marketing)." },
+    { k:"majMkt", l:"Mise à jour par le fichier Marketing", t:"date", s:"Prospection" },
     { k:"accroche", l:"Accroche pour l'e-mail", t:"textarea", s:"Prospection", wide:1, help:"Une phrase propre à cette entreprise, reprise par la case {{accroche}} des campagnes. Vide : la phrase est retirée de l'e-mail." },
     { k:"interets", l:"Centres d'intérêt", t:"multi", s:"Prospection", o:["Visibilité locale", "Marque employeur", "RSE", "Hospitalité / relations publiques", "Activation commerciale", "Notoriété / image", "Ancrage territorial"], wide:1 },
     { k:"opposition", l:"Opposition à la prospection (RGPD)", t:"bool", s:"Prospection" },
@@ -1726,6 +1841,7 @@ const F = {
     { k:"sourceDonnees", l:"Source des données", t:"text", s:"RGPD", help:"Où ces coordonnées ont été publiées par la structure." },
     { k:"dateVerif", l:"Date de vérification", t:"date", s:"RGPD", help:"Sans contact venant de la personne, les 3 ans courent à partir de la collecte." },
     { k:"baseLegale", l:"Base légale de la prospection", t:"select", s:"RGPD", o:BASES },
+    { k:"majMkt", l:"Mise à jour par le fichier Marketing", t:"date", s:"RGPD" },
     { k:"notes", l:"Notes", t:"textarea", s:"Notes", wide:1 }],
   opp:[
     { k:"nom", l:"Nom de l'opportunité", t:"text", s:"Opportunité", help:"Laissé vide : « Entreprise · Porteur »", list:1 },
@@ -1860,14 +1976,17 @@ function putItem(id, data) {
     else if (sk && !prev && !data.etapeLe) data.etapeLe = today();               // nouvelle fiche ; une fiche restaurée garde sa date
     data.updated = Date.now(); if (!data.created) data.created = Date.now(); S.items[id] = data; delete S.del[id];
   }
-  save("items"); save("del"); syncSoon(); bkSoon();
+  save("items"); save("del"); syncSoon(); bkSoon(); cacheReset();
 }
+let OP_C = null;                                 // opportunités par porteur et par entreprise, recalculées à chaque rendu (v2.6.0)
+const oppsDe = (k, id) => { if (!OP_C) { OP_C = { porteur:{}, entreprise:{} }; all("opp").forEach(o => { ["porteur", "entreprise"].forEach(x => { if (o[x]) (OP_C[x][o[x]] = OP_C[x][o[x]] || []).push(o); }); }); } return OP_C[k][id] || []; };
+const cacheReset = () => { INA_C = null; LA_C = null; RD_C = null; OP_C = null; };   // caches de calcul d'un rendu, vidés à chaque modification
 const all = o => Object.values(S.items).filter(r => r.o === o);
 let INA_C = null;
 /* Inactivité d'une opportunité ou d'un porteur (calc : inactivite), activités et entretiens compris ; cache vidé à chaque rendu */
 function inact(r) {
   if (!r || !["opp", "porteur"].includes(r.o)) return { inactif:false, jours:0, motif:"" };
-  if (!INA_C || INA_C.n !== Object.keys(S.items).length || INA_C.t !== today()) {
+  if (!INA_C || INA_C.t !== today()) {             // render() vide le cache (v2.6.0 : plus de comptage des fiches à chaque appel, trop lent à 4 000 fiches)
     const acts = all("act").concat(all("entretien").map(e => ({ lie:e.opp || e.compte, type:"Note", statut:"Fait", date:e.date, created:e.created })), all("entretien").filter(e => e.opp && e.compte).map(e => ({ lie:e.compte, type:"Note", statut:"Fait", date:e.date, created:e.created })));
     INA_C = { n:Object.keys(S.items).length, t:today(), acts, m:{} };
   }
@@ -1987,7 +2106,7 @@ function renderNav() {
 }
 let lastRoute = "";
 function render() {
-  INA_C = null;
+  cacheReset();
   renderNav();
   const { p } = route();
   let html;
@@ -2135,15 +2254,17 @@ function echeances(t) {
   });
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
-function contactStale(c, lim) {
+let LA_C = null;                                 // dernière activité par fiche, recalculée à chaque rendu
+const lastActs = () => { if (!LA_C) { LA_C = {}; all("act").forEach(a => { if (a.lie && a.date && (!LA_C[a.lie] || a.date > LA_C[a.lie])) LA_C[a.lie] = a.date; }); } return LA_C; };
+function contactStale(c, lim, lastAct) {       // lastAct : dernière date d'activité par fiche, calculée une fois pour toute la liste
   const last = c.dernierContact || c.dateVerif || (c.created ? ymd(new Date(c.created)) : "");
-  const acts = all("act").filter(a => a.lie === c.id && a.date).map(a => a.date).sort().pop();
+  const acts = lastAct ? lastAct[c.id] : all("act").filter(a => a.lie === c.id && a.date).map(a => a.date).sort().pop();
   const ref = [last, c.dernierContact ? "" : acts].filter(Boolean).sort().pop();
   return !!ref && ref < lim && !isClient(c);
 }
 function rgpdAlerts(t) {
-  const lim = addMonths(t, -36), out = [];
-  all("contact").forEach(c => { if (contactStale(c, lim)) out.push({ id:c.id, name:rname(c), why:`Aucun contact depuis plus de 3 ans : à supprimer ou anonymiser` }); });
+  const lim = addMonths(t, -36), out = [], la = lastActs();
+  all("contact").forEach(c => { if (contactStale(c, lim, la)) out.push({ id:c.id, name:rname(c), why:`Aucun contact depuis plus de 3 ans : à supprimer ou anonymiser` }); });
   return out;
 }
 const isClient = c => { const acc = get(c.compte); if (!acc) return false; return all("contrat").some(k => (k.entreprise === acc.id || k.porteur === acc.id) && !["Brouillon", "Résilié"].includes(k.statut) && (!k.fin || k.fin >= addMonths(today(), -36))); };
@@ -2159,13 +2280,17 @@ function actLi(a, showLink) {
 /* ═════════ LISTES ═════════ */
 /* Vues par défaut (refonte 2.0, section 5.2). 3e élément facultatif : tri propre à la vue (« Par bassin », « Par secteur »). */
 const byK = k => (a, b) => (a[k] || "￿").localeCompare(b[k] || "￿", "fr") || rname(a).localeCompare(rname(b), "fr");
-const relDates = r => { const t = []; if (r.o === "porteur" && r.relance && !["Perdu", "En pause", "Terminé"].includes(r.relation)) t.push(r.relance); all("opp").forEach(o => { if (isOpen(o) && (o.porteur === r.id || o.entreprise === r.id) && o.relance) t.push(o.relance); }); all("act").forEach(a => { if (a.lie === r.id && a.statut !== "Fait" && a.type !== "Note" && a.date) t.push(a.date); }); return t.sort(); };
+let RD_C = null;                                 // relances par fiche (opportunités ouvertes, activités à faire), recalculées à chaque rendu (v2.6.0)
+const relIdx = () => { if (!RD_C) { RD_C = {}; const add = (id, d) => { (RD_C[id] = RD_C[id] || []).push(d); };
+  all("opp").forEach(o => { if (isOpen(o) && o.relance) { if (o.porteur) add(o.porteur, o.relance); if (o.entreprise && o.entreprise !== o.porteur) add(o.entreprise, o.relance); } });
+  all("act").forEach(a => { if (a.lie && a.statut !== "Fait" && a.type !== "Note" && a.date) add(a.lie, a.date); }); } return RD_C; };
+const relDates = r => { const t = []; if (r.o === "porteur" && r.relance && !["Perdu", "En pause", "Terminé"].includes(r.relation)) t.push(r.relance); return t.concat(relIdx()[r.id] || []).sort(); };
 const nextRelance = r => relDates(r)[0] || "";
 const aRelancer = r => { const d = nextRelance(r); return !!d && d <= today(); };
 const VIEWS = {
-  porteur:[["Tous", () => true], ["Sous mandat", r => MANDAT.includes(r.relation)], ["À relancer", aRelancer], ["Éligibles au mécénat", r => r.mecenat === "Oui (intérêt général)"], ["Par bassin", () => true, byK("bassin")], ["Pack en cours", r => r.relation === "Pack en cours"], ["Perdus ou en pause", r => ["Perdu", "En pause"].includes(r.relation)]],
-  entreprise:[["Toutes", () => true], ["À relancer", aRelancer], ["Par secteur", () => true, byK("secteur")], ["Par bassin", () => true, byK("bassin")], ["Codes NAF exclus", r => !!nafExclu(r.codeNaf)], ["Avec opportunité ouverte", r => all("opp").some(o => o.entreprise === r.id && isOpen(o))], ["Partenaires signés", r => all("opp").some(o => o.entreprise === r.id && stageOf(o.etape).won)]],
-  contact:[["Tous", () => true], ["Opposés à la prospection", r => !!r.opposition], ["À vérifier (données de plus de 3 ans)", r => contactStale(r, addMonths(today(), -36))], ["Décideurs", r => r.role === "Décideur"]],
+  porteur:[["Tous", () => true], ["Sous mandat", r => MANDAT.includes(r.relation)], ["À relancer", aRelancer], ["Éligibles au mécénat", r => r.mecenat === "Oui (intérêt général)"], ["Par bassin", () => true, byK("bassin")], ["Pack en cours", r => r.relation === "Pack en cours"], ["Perdus ou en pause", r => ["Perdu", "En pause"].includes(r.relation)], ["Priorité A", r => r.priorite === "A"], ["Disparus du fichier Marketing", r => !!r.disparue]],
+  entreprise:[["Toutes", () => true], ["À relancer", aRelancer], ["Par secteur", () => true, byK("secteur")], ["Par bassin", () => true, byK("bassin")], ["Codes NAF exclus", r => !!nafExclu(r.codeNaf)], ["Avec opportunité ouverte", r => oppsDe("entreprise", r.id).some(o => isOpen(o))], ["Partenaires signés", r => oppsDe("entreprise", r.id).some(o => stageOf(o.etape).won)], ["Priorité A", r => r.priorite === "A"], ["Disparues du fichier Marketing", r => !!r.disparue]],
+  contact:[["Tous", () => true], ["Opposés à la prospection", r => !!r.opposition], ["À vérifier (données de plus de 3 ans)", r => contactStale(r, addMonths(today(), -36), lastActs())], ["Décideurs", r => r.role === "Décideur"]],
   opp:[["En cours", isOpen], ["Perdues ou en pause", r => stageOf(r.etape).closed], ["Signées", r => stageOf(r.etape).won], ["Toutes", () => true], ["Relances en retard", r => isOpen(r) && r.relance && r.relance < today()]],
   contrat:[["En cours", r => ["Signé", "Actif"].includes(r.statut)], ["À signer", r => ["Brouillon", "Généré", "Envoyé pour signature", "Envoyé"].includes(r.statut)], ["Échéances à venir", r => ["Signé", "Actif"].includes(r.statut) && cc(r).ech.some(e => e.date && e.date >= today() && e.date <= addDays(today(), 60))], ["Terminés", r => ["Terminé", "Résilié"].includes(r.statut)], ["Tous", () => true], ["À renouveler (90 jours)", r => r.fin && r.fin <= addDays(today(), 90) && r.fin >= today()]],
   act:[["À faire", r => r.statut !== "Fait" && r.type !== "Note"], ["En retard", r => r.statut !== "Fait" && r.type !== "Note" && r.date && r.date < today()], ["Faites", r => r.statut === "Fait"], ["Toutes", () => true]]
@@ -2182,14 +2307,14 @@ function cols(o) {
     : { k:f.k, l:f.l, f, v:r => r[f.k], h:r => fmt(f, r[f.k], r), n:["money", "number", "pct"].includes(f.t) });
   if (o === "opp") c.splice(c.findIndex(x => x.k === "montant") + 1, 0, { k:"_com", l:"Commission", n:1, v:r => oc(r).com, h:r => `<span class="num">${eur(oc(r).com)}</span>` }, { k:"_pond", l:"Probable", n:1, v:r => oc(r).pondere, h:r => `<span class="num">${eur(oc(r).pondere)}</span>` });
   if (o === "porteur") { [["scoreSpon", "Score"], ["montantPartenaire", "Montant visé"]].forEach(([k, l]) => { if (!c.some(x => x.k === k)) { const f = fdef("porteur", k); if (f) c.push({ k, l, f, v:r => r[k], h:r => fmt(f, r[k], r), n:1 }); } }); c.push({ k:"_rel", l:"Relance", v:r => nextRelance(r), h:r => { const d = nextRelance(r); return d ? `<span class="${d < today() ? "late" : ""}">${dfr(d)}</span>` : ""; } }); }
-  if (o === "porteur") c.push({ k:"_sig", l:"Signé", n:1, v:r => signedFor(r), h:r => `<span class="num">${eur(signedFor(r))}</span>` }, { k:"_nb", l:"Entreprises", n:1, v:r => all("opp").filter(x => x.porteur === r.id).length, h:r => nb(all("opp").filter(x => x.porteur === r.id).length) });
-  if (o === "entreprise") c.push({ k:"_op", l:"Opportunités", n:1, v:r => all("opp").filter(x => x.entreprise === r.id).length, h:r => nb(all("opp").filter(x => x.entreprise === r.id).length) });
+  if (o === "porteur") c.push({ k:"_sig", l:"Signé", n:1, v:r => signedFor(r), h:r => `<span class="num">${eur(signedFor(r))}</span>` }, { k:"_nb", l:"Entreprises", n:1, v:r => oppsDe("porteur", r.id).length, h:r => nb(oppsDe("porteur", r.id).length) });
+  if (o === "entreprise") c.push({ k:"_op", l:"Opportunités", n:1, v:r => oppsDe("entreprise", r.id).length, h:r => nb(oppsDe("entreprise", r.id).length) });
   if (o === "contrat") c.push({ k:"_cp", l:"Contreparties", v:r => cc(r).nbCp, h:r => { const k = cc(r); return k.nbCp ? `${k.livrees}/${k.nbCp} livrées` : "-"; } });
   return c;
 }
 /* Renard en filigrane des états vides (charte 8.11), dessiné en traits de couleur --line */
 const FOX = `<svg class="fox" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4l4 4h6l4-4-1 7-6 6-6-6z"/><path d="M8 11.5h.01M12 11.5h.01M9.3 14h1.4"/></svg>`;
-const signedFor = p => all("opp").filter(o => o.porteur === p.id && stageOf(o.etape).won).reduce((s, o) => s + (+o.montant || 0), 0);
+const signedFor = p => oppsDe("porteur", p.id).filter(o => stageOf(o.etape).won).reduce((s, o) => s + (+o.montant || 0), 0);
 function listRows(o) {
   const vi = S.ui.view[o] || 0, vw = VIEWS[o][vi] || VIEWS[o][0], fn = vw[1], q = norm(S.ui.q[o] || "");
   let rows = all(o).filter(fn);
@@ -2200,9 +2325,10 @@ function listRows(o) {
   else rows.sort((a, b) => (b.updated || 0) - (a.updated || 0));
   return rows;
 }
+const LIST_PAGE = 200;               // listes : 200 lignes, puis « Afficher les 200 suivantes » (v2.6.0, fluidité sur téléphone)
 function vList(o) {
   const { q } = route(); if (q.get("k") === "1") S.ui.kanban = true; if (q.get("k") === "0") S.ui.kanban = false;
-  const kan = o === "opp" && S.ui.kanban, cs = visCols(o), so = S.ui.sort[o] || {}, vi = S.ui.view[o] || 0;
+  const kan = o === "opp" && S.ui.kanban, cs = visCols(o), so = S.ui.sort[o] || {}, vi = S.ui.view[o] || 0, lim = (S.ui.lim || {})[o] || LIST_PAGE;
   let rows = listRows(o);
   if (kan) { const qq = norm(S.ui.q.opp || ""); rows = all("opp").filter(r => !stageOf(r.etape).closed && (!qq || norm(rname(r) + " " + rname(get(r.porteur)) + " " + rname(get(r.entreprise))).includes(qq))); }
   const sum = o === "opp" || o === "contrat" ? ` · ${eur(rows.reduce((s, r) => s + (+r.montant || 0), 0))}` : "";
@@ -2217,8 +2343,9 @@ function vList(o) {
   <div class="vtabs" role="tablist" aria-label="Vues de la liste">${tabs}</div>
   ${kan ? vKanban(rows) : rows.length ? `
   <div class="tablewrap"><table class="list"><thead><tr>${cs.map(c => `<th class="${c.n ? "n" : ""} ${so.k === c.k ? "sorted" : ""}" data-sort="${o}:${c.k}">${esc(c.l)}${so.k === c.k ? (so.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(r => `<tr data-href="#/r/${r.id}">${cs.map(c => `<td class="${c.n ? "n" : ""}">${c.h(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-  <div class="cards">${rows.map(r => lcard(r)).join("")}</div>`
+    <tbody>${rows.slice(0, lim).map(r => `<tr data-href="#/r/${r.id}">${cs.map(c => `<td class="${c.n ? "n" : ""}">${c.h(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+  <div class="cards">${rows.slice(0, lim).map(r => lcard(r)).join("")}</div>
+  ${rows.length > lim ? `<div style="text-align:center;margin:14px 0"><button class="btn" data-more="${o}">Afficher les ${nb(Math.min(LIST_PAGE, rows.length - lim))} suivantes</button><div class="tiny" style="margin-top:6px">${nb(lim)} sur ${nb(rows.length)} affichées · la recherche porte sur toute la liste</div></div>` : ""}`
   : `<div class="card"><div class="empty">${FOX}Rien dans cette vue pour l'instant.<br><br><button class="btn pri" data-new="${o}">Créer ${OBJ[o].l.toLowerCase().startsWith("a") || OBJ[o].l.startsWith("E") || OBJ[o].l.startsWith("O") ? "une" : "un"} ${OBJ[o].l.toLowerCase()}</button></div></div>`}`;
 }
 function lcard(r) {
@@ -2429,6 +2556,8 @@ function alertsFor(r) {
   const out = [], t = today();
   if (r.o === "contrat" && r.consignesAVerifier) out.push(["var(--warn)", ctSansModeles(r) ? `<b>Consignes à vérifier.</b> Le contrat est passé à « ${ENVOI} » sur un appareil sans les modèles de contrats : vérifiez les consignes du modèle sur un appareil qui les a (le PC).` : `<b>Consignes à vérifier.</b> Le contrat est passé à « ${ENVOI} » sur un appareil sans les modèles de contrats. <button class="btn sm" data-consverif="${esc(r.id)}">Vérifier les consignes</button>`]);
   if ((r.o === "entreprise" || r.o === "contact" || r.o === "porteur") && r.opposition) out.push(["var(--red)", `<b>Opposition à la prospection.</b> Ne plus contacter à des fins de prospection${r.oppositionDate ? ` (depuis le ${dfr(r.oppositionDate)})` : ""}.`]);
+  if ((r.o === "porteur" || r.o === "entreprise") && r.disparue) out.push(["var(--orange)", `<b>Disparue du fichier Marketing du ${dfr(r.disparue)}</b> (dissoute, fermée ou sortie du périmètre) : à vérifier. Exclue des campagnes tant que l'alerte reste ouverte. <button class="btn sm" data-xldisp="${r.id}" style="margin-left:6px">C'est vérifié</button>`]);
+  if ((r.o === "porteur" || r.o === "entreprise") && !r.opposition && /^\d{9}$/.test(xlId(r.siren)) && oppSirene().has(xlId(r.siren))) out.push(["var(--red)", `<b>Opposée à la prospection (Sirene).</b> Ce SIREN figure dans l'onglet « Opposition » du fichier Marketing : ne pas la démarcher.`]);
   if (r.o === "entreprise" && nafExclu(r.codeNaf)) out.push(["var(--red)", `<b>Code NAF ${esc(nafNorm(r.codeNaf))} (${esc(nafExclu(r.codeNaf))}) :</b> secteur exclu (loi Évin, jeux d'argent). Pas de partenariat sportif possible ; à vérifier si l'activité réelle est différente.`]);
   { const ia = inact(r), st = r.o === "opp" ? r.etape : r.relation; if (ia.inactif) out.push(["var(--danger)", ia.motif === "relance" ? `<b>Relance dépassée de ${ia.jours} jour${ia.jours > 1 ? "s" : ""}</b> (prévue le ${dfr(r.relance)}). Relancez, puis notez-le ou reportez la date de relance.` : `<b>Sans action depuis ${ia.jours} jours</b> à l'étape « ${esc(st)} » (alerte à ${INACT()[r.o][st]} jours). Ajoutez une note, une tâche datée ou changez l'étape.`]); }
   if ((r.o === "opp" ? r.etape : r.relation) === "En pause" && ["opp", "porteur"].includes(r.o)) out.push(["var(--st-pause)", r.reprise ? `<b>En pause jusqu'au ${dfr(r.reprise)}.</b> Rappel ce jour-là dans Ma journée.` : `<b>En pause sans date de reprise.</b> Indiquez une date de reprise (Modifier) pour être rappelé ; aucune alerte d'inactivité en pause.`]);
@@ -2758,6 +2887,11 @@ function vSettings() {
   ${emailCard()}
   </section>
   <section class="setsec" id="set-import"><h2 class="sth">Import et export</h2>
+  <div class="card"><div class="ch"><h2>Classeur Excel du Marketing</h2></div><div class="cb">
+    <p class="small" style="margin-top:0">Importe en une fois les onglets <b>Porteurs</b>, <b>Entreprises A</b> et <b>Contacts</b> du classeur des prospects (.xlsx). Un aperçu montre, avant d'écrire, les fiches créées, mises à jour, inchangées et refusées ; vous choisissez les onglets et les priorités. Une fiche déjà présente est mise à jour sans écraser ce que vous avez modifié ; une opposition n'est jamais retirée.</p>
+    <label class="btn filebtn" tabindex="0" role="button">Importer le classeur Excel<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="vh-file" id="xlfile" tabindex="-1"></label>
+    <p class="tiny" style="margin-bottom:0">Format : claude/Partenarium_CRM_format_import.md. La réserve (Entreprises B et C, Porteurs à vérifier) reste dans le classeur : importez-la par lots, une fois les coordonnées trouvées.</p></div></div>
+  ${xlReportHtml()}
   <div class="card"><div class="ch"><h2>Import CSV</h2></div><div class="cb">
         <div style="display:flex;gap:8px;flex-wrap:wrap"><select class="inp" id="csvobj" style="width:auto">${["entreprise", "porteur", "contact"].map(o => `<option value="${o}">${OBJ[o].lp}</option>`).join("")}</select><label class="btn filebtn" tabindex="0" role="button">Choisir un fichier CSV<input type="file" accept=".csv,text/csv" class="vh-file" id="csvfile" tabindex="-1"></label></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${["porteur", "entreprise", "contact"].map(o => `<button class="btn sm" data-csvtpl="${o}">${svg("download")}Modèle ${OBJ[o].lp.toLowerCase()}</button>`).join("")}</div>
@@ -3699,6 +3833,10 @@ function cmpClick(t, e) {
   const g = s => t.closest(s);
   let b;
   if ((b = g("[data-cmpnew]"))) { cmpNew(); return true; }
+  if ((b = g("[data-xlgo]"))) { b.disabled = true; b.textContent = "Import en cours…"; setTimeout(xlAppliquer, 30); return true; }
+  if ((b = g("[data-xlrefus]"))) { xlRefusCsv(); return true; }
+  if ((b = g("[data-xldisp]"))) { const r = get(b.dataset.xldisp); if (r) { const x = { ...r }; delete x.disparue; x.notes = [r.notes, `Fiche vérifiée le ${dfr(today())} après sa disparition du fichier Marketing du ${dfr(r.disparue)}.`].filter(Boolean).join("\n"); putItem(r.id, x); toast("Alerte levée."); render(); } return true; }
+  if ((b = g("[data-more]"))) { const o = b.dataset.more; S.ui.lim = S.ui.lim || {}; S.ui.lim[o] = (S.ui.lim[o] || LIST_PAGE) + LIST_PAGE; const y = scrollY; render(); scrollTo(0, y); return true; }
   if ((b = g("[data-cmpdup]"))) { cmpNew(b.dataset.cmpdup); return true; }
   if ((b = g("[data-cmpdel]"))) { const c = get(b.dataset.cmpdel); if (c && confirm(`Supprimer la campagne « ${c.nom} » ? Les e-mails déjà envoyés restent dans les activités des fiches.`)) { putItem(c.id, null); location.hash = "#/campagnes"; toast("Campagne supprimée."); } return true; }
   if ((b = g("[data-cmptag]"))) { const ta = $("#cmptpl"); if (ta) { const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s, ins = b.dataset.cmptag; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(en); ta.focus(); const pos = s + (ins === "[[ ]]" ? 3 : ins.length); ta.setSelectionRange(pos, pos); cmpTpl(ta, false); } return true; }
@@ -3868,6 +4006,9 @@ document.addEventListener("change", e => {
   if (d.cat && t.type === "checkbox") { const [ref] = d.cat.split("|"); catSet(ref, "actif", t.checked); toast(t.checked ? "Article proposé dans les contrats." : "Article retiré des nouveaux contrats."); return; }
   if (d.fdone) { const [id, key] = d.fdone.split("|"), r = get(id); if (!r) return; if (t.checked) { t.checked = false; factAsk(id, key); } else { const fa = { ...(r.factures || {}) }; delete fa[key]; putItem(id, { ...r, factures:fa }); toast("Ligne remise à facturer."); render(); } return; }
   if (t.id === "csvfile" && t.files[0]) { importCsv(t.files[0], $("#csvobj").value); t.value = ""; return; }
+  if (t.id === "xlfile" && t.files[0]) { xlOuvrir(t.files[0]); t.value = ""; return; }
+  if (d.xlsel && XL.sel) { XL.sel.onglets[d.xlsel] = t.checked; xlRecalc(); return; }
+  if (d.xlprio && XL.sel) { XL.sel.prio[d.xlprio] = t.checked; xlRecalc(); return; }
   if (FORM && t.closest("#recform")) { // affichage conditionnel des champs
     collectForm(); if (FORM.o === "contrat" && ["type", "article", "pilote"].includes(t.name)) ctFormCat(t.name);
     if (FORM.o === "opp" && t.name === "etape") { FORM.r.proba = stageOf(t.value).p; const pi = $("#f-proba"); if (pi) pi.value = String(Math.round(FORM.r.proba * 1000) / 10).replace(".", ","); }
@@ -4239,7 +4380,7 @@ function catSet(ref, k, v) {
    aucune image ni pixel de suivi. Le jeton Google reste en mémoire (1 heure) et n'est jamais enregistré ni synchronisé. */
 const EMID = "cfg-email";
 const EM0 = { clientId:"", expediteur:"bastien.vidal@partenarium.fr", nomExp:"Bastien Vidal - Partenarium", desinscription:"contact@partenarium.fr", rdv:"https://calendar.app.google/Q2rnE3o95qcnErxm7", plaqP:"", plaqE:"",
-  signature:"Bastien Vidal\nPartenarium - partenariats sportifs\nbastien.vidal@partenarium.fr", parJour:CMP.jourDef, h1:CMP.h1, h2:CMP.h2 };
+  signature:"Bastien Vidal EI\nPartenarium - partenariats sportifs\nbastien.vidal@partenarium.fr", parJour:CMP.jourDef, h1:CMP.h1, h2:CMP.h2 };
 const EMC = () => { const r = S.items[EMID] || {}, o = { ...EM0 }; Object.keys(EM0).forEach(k => { if (r[k] !== undefined && r[k] !== null && r[k] !== "") o[k] = r[k]; }); return o; };
 const emReg = e => ({ rdv:e.rdv, plaqP:e.plaqP, plaqE:e.plaqE, signature:e.signature, parJour:e.parJour, h1:e.h1, h2:e.h2 });
 function emSet(k, v) { const r = S.items[EMID]; putItem(EMID, { ...(r || {}), id:EMID, o:"_email", [k]:typeof v === "string" ? noDash(v) : v, created:r?.created }); }
@@ -4254,9 +4395,9 @@ const cmpModele = c => ({ objet:c.objet || "", corps:c.corps || "", public:c.pub
 function cmpCtx(c) {
   const envois = {}, invalides = new Set(), q = norm(c.filtre || ""), b = c.bassin || "";
   cmpActs().forEach(a => { const e = emailNorm(a.email); if (!e) return; if (a.retour === "Adresse invalide") invalides.add(e); if (a.cmp !== c.id && (!envois[e] || a.date > envois[e])) envois[e] = a.date; });
-  const structures = all(cmpPub(c)).filter(s => (!b || s.bassin === b) && (!q || norm([s.nom, s.ville, s.discipline, s.niveau, s.type, s.secteur, s.taille, s.federation, s.codeNaf].join(" ")).includes(q)))
+  const structures = all(cmpPub(c)).filter(s => (!b || s.bassin === b) && (!c.prio || s.priorite === c.prio) && (!q || norm([s.nom, s.ville, s.discipline, s.niveau, s.type, s.secteur, s.taille, s.federation, s.codeNaf].join(" ")).includes(q)))
     .sort((x, y) => String(x.nom || "").localeCompare(String(y.nom || ""), "fr"));
-  return { structures, contacts:all("contact"), envois, invalides, retires:new Set(c.retires || []), reg:emReg(EMC()), today:today(), nafExclu, oppsOuvertes:id => all("opp").some(o => o.entreprise === id && isOpen(o)), avance:!!c.avance };
+  return { structures, contacts:all("contact"), envois, invalides, retires:new Set(c.retires || []), reg:emReg(EMC()), today:today(), nafExclu, oppSirene:oppSirene(), oppsOuvertes:id => all("opp").some(o => o.entreprise === id && isOpen(o)), avance:!!c.avance };
 }
 /* Brouillon : liste calculée en direct ; une fois lancée : liste figée (seuls les « Prêt » sont gardés) */
 const cmpListe = c => c.statut !== "Brouillon" && c.dest ? c.dest : c.public ? cmpDestinataires(cmpModele(c), cmpCtx(c)) : [];
@@ -4409,7 +4550,7 @@ addEventListener("beforeunload", e => { if (RUN.id) { e.preventDefault(); e.retu
 document.addEventListener("visibilitychange", () => { if (RUN.id && document.visibilityState === "visible") wakeOn(); });
 function cmpNew(from) {
   const id = "cmp-" + uid(), src = from ? get(from) : null;
-  putItem(id, { id, o:"_campagne", nom:src ? `${src.nom} (vague suivante)` : `Campagne du ${dfr(today())}`, statut:"Brouillon", modele:src?.modele || "", objet:src?.objet || "", public:src?.public || "", corps:src?.corps || "", filtre:src?.filtre || "", bassin:src?.bassin || "", avance:false, suivi:src ? src.suivi !== false : true });
+  putItem(id, { id, o:"_campagne", nom:src ? `${src.nom} (vague suivante)` : `Campagne du ${dfr(today())}`, statut:"Brouillon", modele:src?.modele || "", objet:src?.objet || "", public:src?.public || "", corps:src?.corps || "", filtre:src?.filtre || "", bassin:src?.bassin || "", prio:src?.prio || "", avance:false, suivi:src ? src.suivi !== false : true });
   location.hash = "#/campagne/" + id;
 }
 
@@ -4444,7 +4585,8 @@ function vCampagne(id) {
   const rowsT = (br ? l.filter(r => r.statut !== "Exclu" || r.raison === "Retiré de cette campagne") : l).slice(0, 600);
   const rowAct = r => br ? (r.statut === "Exclu" && r.raison === "Retiré de cette campagne" ? `<button type="button" class="btn sm" data-cmpret="${c.id}|${r.sid}">Remettre</button>` : `<button type="button" class="btn sm" data-cmpret="${c.id}|${r.sid}">Retirer</button>`) : "";
   const s2 = `${br ? `<div class="ff" style="margin-bottom:10px"><div class="fld"><label for="cmp-filtre">Filtrer (nom, ville, discipline, secteur, NAF…)</label><input id="cmp-filtre" data-cmpf="filtre" value="${esc(c.filtre || "")}" autocomplete="off" placeholder="Ex. handball, Avignon, 47.11"></div>
-      <div class="fld"><label for="cmp-bassin">Bassin</label><select id="cmp-bassin" data-cmpf="bassin"><option value="">Tous</option>${bassins.map(b => `<option${c.bassin === b ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></div></div>
+      <div class="fld"><label for="cmp-bassin">Bassin</label><select id="cmp-bassin" data-cmpf="bassin"><option value="">Tous</option>${bassins.map(b => `<option${c.bassin === b ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></div>
+      <div class="fld"><label for="cmp-prio">Priorité (fichier du Marketing)</label><select id="cmp-prio" data-cmpf="prio"><option value="">Toutes</option>${["A", "B", "C"].map(p => `<option${c.prio === p ? " selected" : ""}>${p}</option>`).join("")}</select></div></div>
       <label class="small" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" data-cmpf="avance" ${c.avance ? "checked" : ""}> Inclure les structures déjà en relation (porteur au-delà d'« Identifié », entreprise avec une opportunité ouverte)</label>` : ""}
     <div class="chips" style="margin-bottom:10px">${br ? `<span class="chip">Prêts <b>${nb(n("Prêt"))}</b></span><span class="chip">À compléter <b>${nb(n("À compléter"))}</b></span><span class="chip">Exclus <b>${nb(n("Exclu"))}</b></span>` : `<span class="chip">Envoyés <b>${nb(n("Envoyé"))}</b></span><span class="chip">Restants <b>${nb(n("Prêt"))}</b></span>${n("Échec") ? `<span class="chip">Échecs <b>${nb(n("Échec"))}</b></span>` : ""}${n("Exclu") + n("À compléter") ? `<span class="chip">Écartés à l'envoi <b>${nb(n("Exclu") + n("À compléter"))}</b></span>` : ""}`}</div>
     ${br && Object.keys(raisons).length ? `<details class="small" style="margin-bottom:10px"><summary>Pourquoi ${nb(n("Exclu"))} structure${n("Exclu") > 1 ? "s sont exclues" : " est exclue"}</summary><ul style="margin:6px 0 0;padding-left:18px">${Object.entries(raisons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)} : ${nb(v)}</li>`).join("")}</ul></details>` : ""}
@@ -4743,8 +4885,8 @@ const ALIASES = { entreprise:{ "entreprise":"nom", "raison sociale":"nom", "nom"
 const idNorm = v => String(v || "").replace(/\s/g, "").toUpperCase();
 /* colonnes proposées dans le modèle CSV (dans cet ordre) */
 const CSV_COLS = {
-  porteur:["nom", "type", "discipline", "niveau", "statutJur", "rna", "siren", "federation", "ville", "codeCommune", "bassin", "site", "reseaux", "emailPublic", "telPublic", "membres", "mecenat", "source", "sourceDonnees", "dateVerif", "baseLegale", "accroche", "notes"],
-  entreprise:["nom", "siren", "codeNaf", "secteur", "taille", "effectif", "ville", "codeCommune", "bassin", "adresse", "site", "emailPublic", "telPublic", "caHT", "source", "sourceDonnees", "dateVerif", "baseLegale", "declencheur", "accroche", "notes"],
+  porteur:["nom", "type", "discipline", "niveau", "statutJur", "rna", "siren", "federation", "ville", "codeCommune", "bassin", "site", "reseaux", "emailPublic", "telPublic", "membres", "mecenat", "source", "sourceDonnees", "dateVerif", "baseLegale", "accroche", "notes", "priorite", "statutActivite", "nomOfficiel"],
+  entreprise:["nom", "siren", "codeNaf", "secteur", "taille", "effectif", "ville", "codeCommune", "bassin", "adresse", "site", "emailPublic", "telPublic", "caHT", "source", "sourceDonnees", "dateVerif", "baseLegale", "declencheur", "accroche", "notes", "priorite", "nomOfficiel", "siret", "trancheInsee"],
   contact:["civilite", "prenom", "nom", "compte", "fonction", "role", "email", "tel", "linkedin", "sourceDonnees", "dateVerif", "baseLegale", "notes"] };
 function csvTemplate(o) { exportCsv(`modele-import-${OBJ[o].lp}`, [CSV_COLS[o].map(k => fdef(o, k).l)]); }
 function matchOpt(f, v) {          // valeur d'une liste : rapprochée sans accents ni majuscules, sinon gardée telle quelle
@@ -4761,30 +4903,33 @@ function findCompte(v) {           // « Rattaché à » : n° RNA, SIREN ou nom
   const id = idNorm(v), n = norm(v), acc = [...all("porteur"), ...all("entreprise")];
   return acc.find(x => id && (idNorm(x.rna) === id || idNorm(x.siren) === id)) || acc.find(x => norm(x.nom) === n) || null;
 }
-function csvRows(rows, o) {         // transforme les lignes du CSV en fiches (sans les enregistrer) : utilisé par l'import et les tests
-  const head = rows[0].map(h => norm(h)), map = head.map(h => (ALIASES[o] || {})[h] || F[o].find(f => norm(f.l) === h || norm(f.k) === h)?.k || null);
-  const ignored = rows[0].filter((h, i) => !map[i] && h.trim()), warn = [], out = [];
+function csvRows(rows, o, opts = {}) {         // transforme les lignes du CSV (ou d'un onglet Excel) en fiches, sans les enregistrer : utilisé par les imports et les tests
+  const st = opts.start || 0, head = rows[0].map(h => norm(h)), map = head.map(h => opts.raw && o === "contact" && h === "structure" ? "_struct" : (ALIASES[o] || {})[h] || F[o].find(f => norm(f.l) === h || norm(f.k) === h)?.k || null);
+  const sans = rows[0].map(h => String(h ?? "").trim()).filter((h, i) => !map[i] && h), detail = sans.filter(h => XL_DETAIL.has(xlN(h))), ignored = sans.filter(h => !XL_DETAIL.has(xlN(h))), warn = [], out = [];
   rows.slice(1).forEach((cells, li) => {
-    const r = { o };
+    const r = { o }, ln = li + 2 + st;
     map.forEach((k, i) => {
-      if (!k) return; const f = fdef(o, k), v = (cells[i] || "").trim(); if (!v) return;
-      if (k === "compte") { const acc = findCompte(v); if (acc) r.compte = acc.id; else { r._compte = v; } return; }
+      if (!k) return; const raw = cells[i];
+      if (k === "_struct") { if (String(raw ?? "").trim()) r._struct = String(raw).trim(); return; }
+      const f = fdef(o, k), v = typeof raw === "number" && f.t === "date" ? xlSerialDate(raw) : String(raw ?? "").trim(); if (!v) return;
+      if (k === "compte") { if (opts.raw) { r._ratt = v; return; } const acc = findCompte(v); if (acc) r.compte = acc.id; else { r._compte = v; } return; }
       if (["money", "number"].includes(f.t)) r[k] = num(v);
       else if (f.t === "pct") r[k] = (num(v) ?? 0) / (v.includes("%") || num(v) > 1 ? 100 : 1);
       else if (f.t === "bool") r[k] = /^(oui|yes|1|vrai|x)$/i.test(v);
       else if (f.t === "multi") r[k] = v.split(/[,|]/).map(s => s.trim()).filter(Boolean);
-      else if (f.t === "date") { const d = csvDate(v); if (d) r[k] = d; else warn.push(`ligne ${li + 2} : date « ${v} » non reconnue (${f.l})`); }
-      else if (f.t === "select") { const m = matchOpt(f, v); if (m !== null) r[k] = m; else { r[k] = v; warn.push(`ligne ${li + 2} : « ${v} » n'est pas dans la liste ${f.l}`); } }
+      else if (f.t === "date") { const d = csvDate(v); if (d) r[k] = d; else warn.push(`ligne ${ln} : date « ${v} » non reconnue (${f.l})`); }
+      else if (f.t === "select") { const m = matchOpt(f, v); if (m !== null) r[k] = m; else { r[k] = v; warn.push(`ligne ${ln} : « ${v} » n'est pas dans la liste ${f.l}`); } }
       else r[k] = v;
     });
     if (r.codeNaf) { r.codeNaf = nafNorm(r.codeNaf); if (o === "entreprise" && !r.secteur && nafSecteur(r.codeNaf)) r.secteur = nafSecteur(r.codeNaf); }
     if (r.rna) r.rna = idNorm(r.rna);
     if (o === "porteur" && !r.rna && /^W\d{9}$/.test(idNorm(r.siren))) { r.rna = idNorm(r.siren); delete r.siren; }
-    if (r._compte) { r.notes = [r.notes, `Rattaché à (non trouvé lors de l'import) : ${r._compte}`].filter(Boolean).join("\n"); warn.push(`ligne ${li + 2} : « ${r._compte} » introuvable parmi les porteurs et entreprises`); delete r._compte; }
+    if (r._compte) { r.notes = [r.notes, `Rattaché à (non trouvé lors de l'import) : ${r._compte}`].filter(Boolean).join("\n"); warn.push(`ligne ${ln} : « ${r._compte} » introuvable parmi les porteurs et entreprises`); delete r._compte; }
     if (!r.nom) return;
+    if (opts.raw) r._l = ln;
     out.push(r);
   });
-  return { recs:out, ignored, warn, hasNom:map.includes("nom") };
+  return { recs:out, ignored, detail, warn, hasNom:map.includes("nom") };
 }
 async function importCsv(file, o) {
   try {
@@ -4797,6 +4942,7 @@ async function importCsv(file, o) {
       if (o !== "contact" && all(o).some(x => (s && idNorm(x.siren) === s) || (w && idNorm(x.rna) === w) || norm(x.nom) === norm(r.nom))) { dup++; return; }
       if (o === "contact" && all("contact").some(x => x.compte === r.compte && norm(rname(x)) === norm(rname(r)))) { dup++; return; }
       if (o === "entreprise" && nafExclu(r.codeNaf)) excl++;
+      if (o !== "contact" && s && oppSirene().has(s) && !r.opposition) { r.opposition = true; r.oppositionDate = today(); r.notes = [r.notes, "Opposition à l'utilisation de ses données Sirene pour la prospection (liste du fichier Marketing)."].filter(Boolean).join("\n"); }
       F[o].forEach(f => { if (f.def !== undefined && r[f.k] === undefined) r[f.k] = f.def; });
       const id = uid(); r.id = id; putItem(id, r); n++;
     });
@@ -4812,6 +4958,200 @@ function importReportHtml() {
     ${x.ignored.length ? `<br>Colonnes ignorées (libellé inconnu) : ${x.ignored.map(esc).join(", ")}.` : ""}
     ${x.warn.length ? `<br>À vérifier : ${x.warn.slice(0, 8).map(esc).join(" ; ")}${x.warn.length > 8 ? ` ; et ${x.warn.length - 8} autre(s)` : ""}.` : ""}</div><button class="btn sm" data-impclose="1">OK</button></div>`;
 }
+/* ═════════ Import du classeur Excel du Marketing (v2.6.0) ═════════
+   Un seul fichier .xlsx : porteurs, entreprises A, contacts (et sur choix la réserve), aperçu avant import, mise à jour sans écraser
+   ce que Bastien a modifié, fiches disparues signalées, opposition respectée. Cahier : section 4 quinquies du cahier du CRM. */
+const XL_ONGLETS = [
+  { re:/^porteurs a verifier/, o:"porteur", k:"porteursV", def:false, reserve:true },
+  { re:/^porteurs/, o:"porteur", k:"porteurs", def:true },
+  { re:/^entreprises b/, o:"entreprise", k:"entBC", def:false, reserve:true },
+  { re:/^entreprises/, o:"entreprise", k:"entA", def:true },
+  { re:/^contacts/, o:"contact", k:"contacts", def:true },
+  { re:/^opposition/, k:"opp", opp:true } ];
+/* Colonnes de détail du classeur : lues par le Marketing, pas par le CRM (signalées pour information, jamais comme des erreurs) */
+const XL_DETAIL = new Set(["justificatif d'activite", "derniere declaration en prefecture", "date de creation", "federation probable (injep 2023)", "clubs de cette federation dans la commune (injep 2023)", "code d'objet rna", "code naf (sirene)", "discipline deduite de", "etablissements employeurs dans le territoire", "siege dans le territoire", "section d'activite (naf)", "categorie juridique (code insee)", "date de creation de l'entreprise", "annee du chiffre d'affaires", "enrichi par l'annuaire des entreprises", "structure", "identifiant de mise a jour"]);
+const XL = { book:null, plan:null, sel:null, busy:false, rep:null };
+/* Seuil au-delà duquel le CRM devient lent sur le téléphone (mesuré le 17/12/2026, cahier du CRM section 4 quinquies) */
+const XL_MAX = 6000;
+async function xlLire(file) {
+  if (!window.PizZip) await loadScript("./js/vendor/pizzip.min.js");
+  const zip = new window.PizZip(await file.arrayBuffer()), txt = p => { const f = zip.file(p); return f ? f.asText() : ""; };
+  const sst = xlsxSST(txt("xl/sharedStrings.xml")), sheets = xlsxSheets(txt("xl/workbook.xml"), txt("xl/_rels/workbook.xml.rels"));
+  if (!sheets.length) throw new Error("vide");
+  const book = { nom:file.name, onglets:[] };
+  for (const s of sheets) {
+    const def = XL_ONGLETS.find(x => x.re.test(xlN(s.name)));
+    book.onglets.push(def ? { ...def, name:s.name, rows:xlsxRows(txt(s.path), sst) } : { name:s.name, ignore:true });
+  }
+  const m = file.name.match(/(20\d\d)-(\d\d)-(\d\d)/);           // date du classeur : dans son nom, sinon la date de vérification la plus récente
+  book.date = m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+  return book;
+}
+function xlConv(book) {               // lignes → fiches (une seule fois par classeur)
+  for (const og of book.onglets.filter(x => x.o && !x.conv)) {
+    const h = xlHeadRow(og.rows, og.o === "contact" ? ["Nom", "Prénom"] : og.o === "entreprise" ? ["Raison sociale", "Nom"] : ["Nom"]);
+    og.conv = h < 0 ? { recs:[], ignored:[], detail:[], warn:["ligne d'en-tête introuvable"], hasNom:false } : csvRows(og.rows.slice(h), og.o, { raw:true, start:h });
+    if (!book.date) og.conv.recs.forEach(r => { if (r.dateVerif && r.dateVerif > (book.date || "")) book.date = r.dateVerif; });
+  }
+  if (!book.date) book.date = today();
+}
+function xlPlan(book, sel) {
+  xlConv(book);
+  const fdate = book.date, opp = new Set(), P = { onglets:[], ops:new Map(), kind:new Map(), oppMarques:[], disp:[], refus:[], date:fdate, garde:0, oppListe:0 };
+  const og0 = book.onglets.find(x => x.opp && x.rows);
+  if (og0) { const h = xlHeadRow(og0.rows, ["SIREN"]); if (h >= 0) { const ci = og0.rows[h].findIndex(c => xlN(c) === "siren"); og0.rows.slice(h + 1).forEach(r => { const s = xlId(r[ci]); if (/^\d{9}$/.test(s)) opp.add(s); }); } }
+  P.oppSet = opp; P.oppListe = opp.size;
+  const items = Object.values(S.items), ix = { porteur:xlIndex(items.filter(r => r.o === "porteur")), entreprise:xlIndex(items.filter(r => r.o === "entreprise")) };
+  const cur = id => P.ops.get(id) || S.items[id];
+  const newId = () => { let id; do id = uid() + Math.random().toString(36).slice(2, 6); while (S.items[id] || P.ops.has(id)); return id; };
+  const defs = o => { const d = {}; F[o].forEach(f => { if (f.def !== undefined) d[f.k] = f.def; }); return d; };
+  const mkOf = r => { const mk = {}; for (const k of Object.keys(r)) if (!["id", "o", "mk"].includes(k) && !k.startsWith("_") && !xlVide(r[k])) mk[k] = xlHash(r[k]); return mk; };
+  const vus = { porteur:new Set(), entreprise:new Set() }, has = { porteur:false, entreprise:false };
+  book.onglets.filter(x => x.o && x.o !== "contact" && x.conv.hasNom).forEach(og => { has[og.o] = true; og.conv.recs.forEach(r => xlCles(r).forEach(c => vus[og.o].add(c))); });
+  const ecrire = (id, rec, kind) => { P.ops.set(id, rec); if (!P.kind.has(id)) P.kind.set(id, kind); };
+  const ligne = (og, r) => { const st = { k:og.k, name:og.name, o:og.o, lignes:og.conv.recs.length, creer:0, maj:0, same:0, refus:0, horsPrio:0, naf:0, coche:!!sel.onglets[og.k], reserve:!!og.reserve, ignored:og.conv.ignored, detail:og.conv.detail, warn:og.conv.warn }; P.onglets.push(st); return st; };
+  const refuse = (st, r, motif) => { st.refus++; P.refus.push({ onglet:st.name, ligne:r._l, nom:[r.prenom, r.nom].filter(Boolean).join(" ") || r.nom || "", id:r.siren || r.rna || r._ratt || "", motif }); };
+  /* 1. porteurs et entreprises */
+  for (const og of book.onglets.filter(x => x.o && x.o !== "contact")) {
+    const st = ligne(og); if (!st.coche) continue;
+    if (!og.conv.hasNom) { st.warn = ["colonne du nom introuvable : onglet ignoré"]; continue; }
+    for (const r0 of og.conv.recs) {
+      const r = { ...r0 }, l = r._l; delete r._l;
+      if (r.priorite && sel.prio[r.priorite] === false) { st.horsPrio++; continue; }
+      if (/^\d{9}$/.test(xlId(r.siren)) && opp.has(xlId(r.siren))) { refuse(st, r0, "Structure en opposition à la prospection (onglet « Opposition »)"); continue; }
+      if (og.o === "entreprise" && nafExclu(r.codeNaf)) st.naf++;
+      const ex = xlFind(ix[og.o], r);
+      if (ex) {
+        const base = cur(ex.id), m = xlMerge(base, r), rec = m.rec;
+        if (rec.disparue) { delete rec.disparue; m.change = true; }
+        P.garde += m.garde.length;
+        if (m.change) { rec.majMkt = fdate; ecrire(ex.id, rec, P.kind.get(ex.id) === "creer" ? "creer" : "maj"); if (P.kind.get(ex.id) !== "creer") st.maj++; }
+        else { if (JSON.stringify(rec.mk) !== JSON.stringify(base.mk || {})) ecrire(ex.id, rec, P.kind.get(ex.id) || "trace"); st.same++; }
+      } else {
+        const id = newId(), rec = { ...defs(og.o), ...r, o:og.o, id, majMkt:fdate };
+        rec.mk = mkOf(r); ecrire(id, rec, "creer"); xlIndexAdd(ix[og.o], rec); st.creer++;
+      }
+    }
+  }
+  /* 2. contacts : rattachés par SIREN, puis n° RNA, puis nom exact ; sinon refusés (jamais de contact sans structure) */
+  for (const og of book.onglets.filter(x => x.o === "contact")) {
+    const st = ligne(og); if (!st.coche) continue;
+    if (!og.conv.hasNom) { st.warn = ["colonne « Nom » introuvable : onglet ignoré"]; continue; }
+    const cix = new Map(); all("contact").forEach(c => cix.set(c.compte + "|" + xlN(rname(c)), c));
+    for (const r0 of og.conv.recs) {
+      const r = { ...r0 }, ratt = r._ratt || "", struct = r._struct || ""; delete r._l; delete r._ratt; delete r._struct;
+      const id9 = xlId(ratt); let acc = null, amb = false;
+      if (/^\d{9}$/.test(id9)) acc = ix.entreprise.siren.get(id9) || ix.porteur.siren.get(id9) || null;
+      else if (/^W\d{9}$/.test(id9)) acc = ix.porteur.rna.get(id9) || ix.entreprise.rna.get(id9) || null;
+      if (!acc) for (const nm of [ratt, struct].filter(Boolean)) { const c = [...(ix.entreprise.nom.get(xlN(nm)) || []), ...(ix.porteur.nom.get(xlN(nm)) || [])]; if (c.length === 1) { acc = c[0]; break; } if (c.length > 1) amb = true; }
+      if (!acc) { refuse(st, r0, amb ? `Plusieurs structures portent ce nom (« ${ratt || struct} ») : indiquer le SIREN ou le n° RNA` : `Structure introuvable (« ${ratt || struct} ») : importer d'abord la structure, ou cocher son onglet`); continue; }
+      const a = cur(acc.id);
+      if (a.opposition || (/^\d{9}$/.test(xlId(a.siren)) && opp.has(xlId(a.siren)))) { refuse(st, r0, "Structure en opposition à la prospection : contact non importé"); continue; }
+      r.compte = acc.id;
+      const ex = cix.get(acc.id + "|" + xlN(rname(r)));
+      if (ex) {
+        const base = cur(ex.id), m = xlMerge(base, r, ["compte"]);
+        P.garde += m.garde.length;
+        if (m.change) { m.rec.majMkt = fdate; ecrire(ex.id, m.rec, P.kind.get(ex.id) === "creer" ? "creer" : "maj"); st.maj++; }
+        else { if (JSON.stringify(m.rec.mk) !== JSON.stringify(base.mk || {})) ecrire(ex.id, m.rec, "trace"); st.same++; }
+      } else { const id = newId(), rec = { ...defs("contact"), ...r, o:"contact", id, majMkt:fdate }; rec.mk = mkOf(r); ecrire(id, rec, "creer"); cix.set(acc.id + "|" + xlN(rname(rec)), rec); st.creer++; }
+    }
+  }
+  /* 3. liste d'opposition : toute fiche déjà dans le CRM passe en opposition (jamais l'inverse) */
+  if (opp.size) for (const r of items) if ((r.o === "porteur" || r.o === "entreprise") && /^\d{9}$/.test(xlId(r.siren)) && opp.has(xlId(r.siren))) {
+    const base = cur(r.id); if (base.opposition) continue;
+    ecrire(r.id, { ...base, opposition:true, oppositionDate:fdate, notes:[base.notes, `Opposition à l'utilisation de ses données Sirene pour la prospection (fichier Marketing du ${dfr(fdate)}).`].filter(Boolean).join("\n") }, P.kind.get(r.id) || "maj");
+    P.oppMarques.push(rname(r));
+  }
+  /* 4. fiches venues du Marketing absentes de tout le classeur (réserve comprise) : signalées, jamais supprimées */
+  for (const o of ["porteur", "entreprise"]) if (has[o]) for (const r of items) {
+    if (r.o !== o || r.disparue || P.kind.get(r.id) === "creer" || !(r.mk || r.source === ORIGINES[0])) continue;
+    if (xlCles(r).some(c => vus[o].has(c))) continue;
+    ecrire(r.id, { ...cur(r.id), disparue:fdate }, P.kind.get(r.id) || "maj"); P.disp.push(rname(r));
+  }
+  P.creer = [...P.kind.values()].filter(k => k === "creer").length;
+  P.total = Object.keys(S.items).length + P.creer;
+  return P;
+}
+function xlAppliquer() {
+  const P = XL.plan; if (!P) return;
+  const now = Date.now(), t = today();
+  for (const [id, rec] of P.ops) {
+    cleanDeep(rec);
+    if (P.kind.get(id) === "creer") { rec.created = now; if (rec.o === "porteur" && !rec.etapeLe) rec.etapeLe = t; }
+    rec.updated = now; S.items[id] = rec; delete S.del[id];
+  }
+  if (P.oppSet.size) {               // liste d'opposition gardée (synchronisée) : bloque aussi les fiches ajoutées plus tard par un autre chemin
+    const prev = S.items["cfg-oppsirene"], s = [...P.oppSet].sort().join(",");
+    if (!prev || prev.sirens !== s) S.items["cfg-oppsirene"] = { ...(prev || {}), id:"cfg-oppsirene", o:"_oppsirene", date:P.date, n:P.oppSet.size, sirens:s, created:prev?.created || now, updated:now };
+    OPPS = null;
+  }
+  save("items"); save("del"); syncSoon(); bkSoon(3000); cacheReset();
+  const nb2 = k => P.onglets.reduce((s, x) => s + (x[k] || 0), 0);
+  XL.rep = { at:now, fichier:XL.book.nom, date:P.date, onglets:P.onglets.map(({ name, o, lignes, creer, maj, same, refus, horsPrio, naf, coche, ignored, detail, warn }) => ({ name, o, lignes, creer, maj, same, refus, horsPrio, naf, coche, ignored, detail, warn })),
+    creer:nb2("creer"), maj:nb2("maj"), same:nb2("same"), refus:P.refus, disp:P.disp, opp:P.oppMarques, garde:P.garde };
+  try { store.set("xlreport", XL.rep); } catch {}
+  $("#modal").hidden = true; XL.book = null; XL.plan = null;
+  toast(`Classeur importé : ${nb(XL.rep.creer)} fiches créées, ${nb(XL.rep.maj)} mises à jour${P.refus.length ? `, ${nb(P.refus.length)} lignes refusées (compte rendu dans Réglages)` : ""}.`);
+  location.hash = "#/reglages?s=import"; render();
+}
+let OPPS = null;                     // SIREN en opposition (liste du dernier classeur, synchronisée)
+const oppSirene = () => { const r = S.items["cfg-oppsirene"], u = r ? r.updated : 0; if (!OPPS || OPPS.u !== u) { OPPS = new Set(r && r.sirens ? r.sirens.split(",") : []); OPPS.u = u; } return OPPS; };
+async function xlOuvrir(file) {
+  if (XL.busy) return; XL.busy = true; toast("Lecture du classeur…");
+  try {
+    const t0 = performance.now(); XL.book = await xlLire(file);
+    XL.sel = { onglets:Object.fromEntries(XL_ONGLETS.map(x => [x.k, !!x.def])), prio:{ A:true, B:true, C:true } };
+    XL.plan = xlPlan(XL.book, XL.sel); XL.ms = Math.round(performance.now() - t0);
+    if (!XL.book.onglets.some(x => x.o)) { toast("Aucun onglet reconnu (Porteurs, Entreprises, Contacts) dans ce classeur."); XL.book = null; return; }
+    xlDialog();
+  } catch (e) { console.error(e); toast("Classeur illisible : enregistrez-le au format Excel (.xlsx) et réessayez."); XL.book = null; }
+  finally { XL.busy = false; }
+}
+function xlRefusHtml(list) {
+  const g = {}; list.forEach(x => { g[x.motif] = (g[x.motif] || 0) + 1; });
+  return Object.entries(g).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<li>${esc(m)} : ${nb(n)}</li>`).join("");
+}
+function xlDialog() {
+  const P = XL.plan, B = XL.book, sel = XL.sel, tot = k => P.onglets.filter(x => x.coche).reduce((s, x) => s + x[k], 0);
+  const lignes = P.onglets.map(x => `<tr><td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-xlsel="${x.k}" ${x.coche ? "checked" : ""}> ${esc(x.name)}</label>${x.reserve ? `<div class="tiny">réserve${x.k === "porteursV" ? " : activité non confirmée" : ""}</div>` : ""}</td><td class="n" data-l="lignes">${nb(x.lignes)}</td>${x.coche ? `<td class="n" data-l="à créer">${nb(x.creer)}</td><td class="n" data-l="à mettre à jour">${nb(x.maj)}</td><td class="n" data-l="inchangées">${nb(x.same)}</td><td class="n" data-l="refusées">${x.refus ? `<b style="color:var(--warn)">${nb(x.refus)}</b>` : "0"}</td>` : `<td class="n tiny" colspan="4">non importé</td>`}</tr>`).join("");
+  const refus = P.refus.length ? `<details class="small" style="margin-top:8px"><summary>${nb(P.refus.length)} ligne${P.refus.length > 1 ? "s" : ""} refusée${P.refus.length > 1 ? "s" : ""} : pourquoi</summary><ul style="margin:6px 0 0;padding-left:18px">${xlRefusHtml(P.refus)}</ul></details>` : "";
+  const hors = P.onglets.reduce((s, x) => s + (x.coche ? x.horsPrio : 0), 0), naf = tot("naf");
+  const det = [...new Set(P.onglets.flatMap(x => x.detail || []))], ign = [...new Set(P.onglets.flatMap(x => x.ignored || []))], warn = P.onglets.filter(x => x.coche).flatMap(x => (x.warn || []).map(w => `${x.name} : ${w}`));
+  const trop = P.total > XL_MAX;
+  $("#modal").innerHTML = `<div class="dlg" style="max-width:820px"><header><h2>Importer le classeur Excel</h2><button type="button" class="iconbtn" data-close="1" aria-label="Fermer">✕</button></header>
+  <div class="db">
+    <p class="small" style="margin-top:0"><b>${esc(B.nom)}</b> · fichier du Marketing du ${dfr(P.date)}. Rien n'est écrit avant « Importer ».</p>
+    <div style="overflow-x:auto"><table class="xltab"><thead><tr><th>Onglet</th><th class="n">Lignes</th><th class="n">À créer</th><th class="n">À mettre à jour</th><th class="n">Inchangées</th><th class="n">Refusées</th></tr></thead><tbody>${lignes}</tbody></table></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:12px 0 4px" class="small"><b>Priorités :</b>${["A", "B", "C"].map(p => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-xlprio="${p}" ${sel.prio[p] !== false ? "checked" : ""}> ${p}</label>`).join("")}${hors ? `<span class="tiny">${nb(hors)} ligne${hors > 1 ? "s" : ""} écartée${hors > 1 ? "s" : ""} par la priorité</span>` : ""}</div>
+    ${refus}
+    <ul class="small" style="padding-left:18px;margin:10px 0">
+      ${P.oppListe ? `<li>Onglet « Opposition » : ${nb(P.oppListe)} SIREN gardés pour bloquer leur prospection${P.oppMarques.length ? ` ; <b>${nb(P.oppMarques.length)} fiche${P.oppMarques.length > 1 ? "s" : ""} déjà dans le CRM passe${P.oppMarques.length > 1 ? "nt" : ""} en opposition</b>` : " ; aucune fiche du CRM concernée"}.</li>` : ""}
+      ${P.disp.length ? `<li><b>${nb(P.disp.length)} fiche${P.disp.length > 1 ? "s" : ""} venue${P.disp.length > 1 ? "s" : ""} du Marketing ${P.disp.length > 1 ? "ne sont" : "n'est"} plus dans ce classeur</b> : alerte « disparue », exclue${P.disp.length > 1 ? "s" : ""} des campagnes, rien n'est supprimé.</li>` : ""}
+      ${P.garde ? `<li>${nb(P.garde)} champ${P.garde > 1 ? "s" : ""} que vous avez modifié${P.garde > 1 ? "s" : ""} ${P.garde > 1 ? "sont gardés" : "est gardé"} (le classeur ne les écrase pas).</li>` : ""}
+      ${naf ? `<li>${nb(naf)} entreprise${naf > 1 ? "s" : ""} avec un code NAF exclu (alcool, tabac, jeux d'argent) : alerte rouge, exclue${naf > 1 ? "s" : ""} des campagnes.</li>` : ""}
+      ${det.length ? `<li class="tiny">Colonnes de détail du Marketing, non importées : ${det.map(esc).join(", ")}.</li>` : ""}
+      ${ign.length ? `<li>Colonnes inconnues, ignorées : ${ign.map(esc).join(", ")}.</li>` : ""}
+      ${warn.length ? `<li>À vérifier : ${warn.slice(0, 6).map(esc).join(" ; ")}${warn.length > 6 ? ` ; et ${warn.length - 6} autre(s)` : ""}.</li>` : ""}
+    </ul>
+    ${trop ? `<div class="alert warn" style="margin:0"><div><b>${nb(P.total)} fiches après l'import :</b> au-delà d'environ ${nb(XL_MAX)} fiches, le CRM devient lent sur le téléphone et la copie synchronisée grossit. Gardez la réserve dans le classeur et importez-la par lots, une fois les coordonnées trouvées.</div></div>` : `<p class="tiny" style="margin:0">${nb(P.total)} fiches dans le CRM après l'import.</p>`}
+  </div>
+  <footer><button type="button" class="btn" data-close="1">Annuler</button><button type="button" class="btn pri" data-xlgo="1" ${P.ops.size ? "" : "disabled"}>Importer${P.creer ? ` (${nb(P.creer)} création${P.creer > 1 ? "s" : ""})` : ""}</button></footer></div>`;
+  $("#modal").hidden = false;
+}
+function xlRecalc() { XL.plan = xlPlan(XL.book, XL.sel); const y = $("#modal .db")?.scrollTop || 0; xlDialog(); const d = $("#modal .db"); if (d) d.scrollTop = y; }
+function xlReportHtml() {
+  const x = XL.rep; if (!x) return "";
+  return `<div class="card" id="xlrep"><div class="ch"><h2>Dernier import du classeur Excel</h2></div><div class="cb">
+    <div class="kv"><span>Fichier</span><b>${esc(x.fichier)}</b></div><div class="kv"><span>Importé le</span><b>${new Date(x.at).toLocaleString("fr-FR", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" })}</b></div>
+    <div class="kv"><span>Fiches créées</span><b>${nb(x.creer)}</b></div><div class="kv"><span>Fiches mises à jour</span><b>${nb(x.maj)}</b></div><div class="kv"><span>Inchangées</span><b>${nb(x.same)}</b></div>
+    <div class="kv"><span>Lignes refusées</span><b style="color:${x.refus.length ? "var(--warn)" : "inherit"}">${nb(x.refus.length)}</b></div>
+    ${x.opp.length ? `<div class="kv"><span>Passées en opposition</span><b>${nb(x.opp.length)}</b></div>` : ""}${x.disp.length ? `<div class="kv"><span>Disparues du fichier (à vérifier)</span><b>${nb(x.disp.length)}</b></div>` : ""}${x.garde ? `<div class="kv"><span>Champs modifiés par vous, gardés</span><b>${nb(x.garde)}</b></div>` : ""}
+    ${x.refus.length ? `<ul class="small" style="padding-left:18px">${xlRefusHtml(x.refus)}</ul>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${x.refus.length ? `<button class="btn sm" data-xlrefus="1">${svg("download")}Lignes refusées (CSV pour le Marketing)</button>` : ""}${x.disp.length ? `<a class="btn sm" href="#/porteurs">Voir les fiches disparues</a>` : ""}</div></div></div>`;
+}
+function xlRefusCsv() { const x = XL.rep; if (!x) return; exportCsv("lignes-refusees-classeur", [["Onglet", "Ligne", "Nom", "SIREN, n° RNA ou rattachement", "Motif"], ...x.refus.map(r => [r.onglet, r.ligne, r.nom, r.id, r.motif])]); }
+(async () => { try { XL.rep = await store.get("xlreport") || null; } catch {} })();
 async function copyText(txt) {
   if (!txt) { toast("Rien à copier pour ce mois."); return; }
   try { await navigator.clipboard.writeText(noDash(txt)); toast("Texte copié : collez-le dans Gmail."); } catch { downloadFile("registre-presentations.txt", txt, "text/plain"); toast("Copie bloquée : texte enregistré dans vos téléchargements."); }
@@ -4891,7 +5231,7 @@ async function syncNow(manual, retry) {
     SYNC.needKey = "";
     const m = merge(S.items, R.items || {}, S.del, R.del || {}, fl);
     if (migrateAll(m.out)) { fl.remote = true; fl.local = true; }
-    if (fl.local) { S.items = m.out; S.del = m.del; save("items"); save("del"); cycleLoad(); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
+    if (fl.local) { S.items = m.out; S.del = m.del; cacheReset(); save("items"); save("del"); cycleLoad(); bkSoon(3000); if (!FORM && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) render(); }
     if (fl.remote || SYNC.dirty) { const doc = { v:1, updated:Date.now(), items:m.out, del:m.del }; await putRemote("crm.json", SK.key ? await chiffrer(doc, SK.key, SK.salt, SK.iter, crypto) : doc, rem.sha); if (SK.rekey) { SK.rekey = false; SK.prev = null; await skSave(); } }
     SYNC.dirty = false; SYNC.last = Date.now(); lsSet(CONFIG.key + ":lastsync", SYNC.last);
     try { await ctSync(); } catch {}                                            // modèles de contrats (fichier séparé, seulement quand la version change)
